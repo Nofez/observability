@@ -17,11 +17,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-blackbox
         alertname: EndpointDown
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-blackbox
         alertname: EndpointDown
         exp_alerts:
           - exp_labels:
@@ -44,11 +42,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-blackbox
         alertname: TcpPortUnreachable
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-blackbox
         alertname: TcpPortUnreachable
         exp_alerts:
           - exp_labels:
@@ -71,11 +67,9 @@ tests:
         values: "20x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: TlsCertExpiringSoon
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: TlsCertExpiringSoon
         exp_alerts:
           - exp_labels:
@@ -97,11 +91,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-blackbox
         alertname: IcmpUnreachable
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-blackbox
         alertname: IcmpUnreachable
         exp_alerts:
           - exp_labels:
@@ -125,11 +117,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-blackbox
         alertname: DnsProbeFailed
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-blackbox
         alertname: DnsProbeFailed
         exp_alerts:
           - exp_labels:
@@ -153,11 +143,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: ExternalEndpointUnreachable
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: ExternalEndpointUnreachable
         exp_alerts:
           - exp_labels:
@@ -181,11 +169,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: InternetEgressDown
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: InternetEgressDown
         exp_alerts:
           - exp_labels:
@@ -209,11 +195,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: ExternalDnsProbeFailed
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: ExternalDnsProbeFailed
         exp_alerts:
           - exp_labels:
@@ -237,11 +221,9 @@ tests:
         values: "2.5x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: ProbeSlow
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: ProbeSlow
         exp_alerts:
           - exp_labels:

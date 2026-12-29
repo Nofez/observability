@@ -25,11 +25,9 @@ tests:
         values: "1x5 0x15"
     alert_rule_test:
       - eval_time: 4m
-        groupname: obs-demo-app
         alertname: DemoAppDown
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-demo-app
         alertname: DemoAppDown
         exp_alerts:
           - exp_labels:
@@ -66,7 +64,6 @@ tests:
             value: 1
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-demo-app
         alertname: DemoAppHigh5xxRate
         exp_alerts:
           - exp_labels:
@@ -80,7 +77,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/DemoAppHigh5xxRate.md'
               dashboard_uid: 'obs-demo-red'
       - eval_time: 15m
-        groupname: obs-demo-app
         alertname: DemoAppDown
         exp_alerts: []
 
@@ -92,11 +88,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-demo-app
         alertname: DemoAppDbUnhealthy
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-demo-app
         alertname: DemoAppDbUnhealthy
         exp_alerts:
           - exp_labels:
@@ -117,11 +111,9 @@ tests:
         values: "0.8x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-demo-app
         alertname: DemoAppHighLatencyP95
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-demo-app
         alertname: DemoAppHighLatencyP95
         exp_alerts:
           - exp_labels:
@@ -143,11 +135,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-demo-app
         alertname: DemoAppNoTraffic
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-demo-app
         alertname: DemoAppNoTraffic
         exp_alerts:
           - exp_labels:

@@ -6392,7 +6392,7 @@ groups:
       - alert: HostHighLoad
         expr: |
           node_load5{job="node"}
-            / on (instance)
+            / on (instance) group_left
           count by (instance) (node_cpu_seconds_total{job="node", mode="idle"}) > 2
         for: 10m
         labels:
@@ -20312,11 +20312,9 @@ tests:
         values: "1x5 0x15"
     alert_rule_test:
       - eval_time: 4m
-        groupname: obs-demo-app
         alertname: DemoAppDown
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-demo-app
         alertname: DemoAppDown
         exp_alerts:
           - exp_labels:
@@ -20353,7 +20351,6 @@ tests:
             value: 1
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-demo-app
         alertname: DemoAppHigh5xxRate
         exp_alerts:
           - exp_labels:
@@ -20367,7 +20364,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/DemoAppHigh5xxRate.md'
               dashboard_uid: 'obs-demo-red'
       - eval_time: 15m
-        groupname: obs-demo-app
         alertname: DemoAppDown
         exp_alerts: []
 
@@ -20379,11 +20375,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-demo-app
         alertname: DemoAppDbUnhealthy
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-demo-app
         alertname: DemoAppDbUnhealthy
         exp_alerts:
           - exp_labels:
@@ -20404,11 +20398,9 @@ tests:
         values: "0.8x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-demo-app
         alertname: DemoAppHighLatencyP95
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-demo-app
         alertname: DemoAppHighLatencyP95
         exp_alerts:
           - exp_labels:
@@ -20430,11 +20422,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-demo-app
         alertname: DemoAppNoTraffic
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-demo-app
         alertname: DemoAppNoTraffic
         exp_alerts:
           - exp_labels:
@@ -20474,11 +20464,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-blackbox
         alertname: EndpointDown
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-blackbox
         alertname: EndpointDown
         exp_alerts:
           - exp_labels:
@@ -20501,11 +20489,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-blackbox
         alertname: TcpPortUnreachable
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-blackbox
         alertname: TcpPortUnreachable
         exp_alerts:
           - exp_labels:
@@ -20528,11 +20514,9 @@ tests:
         values: "20x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: TlsCertExpiringSoon
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: TlsCertExpiringSoon
         exp_alerts:
           - exp_labels:
@@ -20554,11 +20538,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-blackbox
         alertname: IcmpUnreachable
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-blackbox
         alertname: IcmpUnreachable
         exp_alerts:
           - exp_labels:
@@ -20582,11 +20564,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-blackbox
         alertname: DnsProbeFailed
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-blackbox
         alertname: DnsProbeFailed
         exp_alerts:
           - exp_labels:
@@ -20610,11 +20590,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: ExternalEndpointUnreachable
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: ExternalEndpointUnreachable
         exp_alerts:
           - exp_labels:
@@ -20638,11 +20616,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: InternetEgressDown
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: InternetEgressDown
         exp_alerts:
           - exp_labels:
@@ -20666,11 +20642,9 @@ tests:
         values: "0x15"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: ExternalDnsProbeFailed
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: ExternalDnsProbeFailed
         exp_alerts:
           - exp_labels:
@@ -20694,11 +20668,9 @@ tests:
         values: "2.5x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-blackbox
         alertname: ProbeSlow
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-blackbox
         alertname: ProbeSlow
         exp_alerts:
           - exp_labels:
@@ -20739,11 +20711,9 @@ tests:
         values: "0.95x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-containers
         alertname: ContainerMemoryNearLimit
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-containers
         alertname: ContainerMemoryNearLimit
         exp_alerts:
           - exp_labels:
@@ -20764,11 +20734,9 @@ tests:
         values: "0x3 1x6"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-containers
         alertname: ContainerOomKilled
         exp_alerts: []
       - eval_time: 5m
-        groupname: obs-containers
         alertname: ContainerOomKilled
         exp_alerts:
           - exp_labels:
@@ -20793,11 +20761,9 @@ tests:
         values: "100x20 200 300 400 400 400"
     alert_rule_test:
       - eval_time: 20m
-        groupname: obs-containers
         alertname: ContainerRestartLoop
         exp_alerts: []
       - eval_time: 24m
-        groupname: obs-containers
         alertname: ContainerRestartLoop
         exp_alerts:
           - exp_labels:
@@ -20823,11 +20789,9 @@ tests:
         values: "0+100x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-containers
         alertname: ContainerCpuThrottlingHigh
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-containers
         alertname: ContainerCpuThrottlingHigh
         exp_alerts:
           - exp_labels:
@@ -20876,7 +20840,6 @@ tests:
             value: 0.1
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-host
         alertname: HostDiskSpaceLow
         exp_alerts:
           - exp_labels:
@@ -20905,7 +20868,6 @@ tests:
         values: "1x20"
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-host
         alertname: HostDiskSpaceLow
         exp_alerts: []
 
@@ -20917,11 +20879,9 @@ tests:
         values: "1x2 0x10"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-backup
         alertname: BackupVerifyFailed
         exp_alerts: []
       - eval_time: 8m
-        groupname: obs-backup
         alertname: BackupVerifyFailed
         exp_alerts:
           - exp_labels:
@@ -20943,11 +20903,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostExporterDown
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostExporterDown
         exp_alerts:
           - exp_labels:
@@ -20969,11 +20927,9 @@ tests:
         values: "0.95x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostHighCpuUsage
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostHighCpuUsage
         exp_alerts:
           - exp_labels:
@@ -20994,7 +20950,6 @@ tests:
         values: "0.95x10"
     alert_rule_test:
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostMemoryHigh
         exp_alerts:
           - exp_labels:
@@ -21015,11 +20970,9 @@ tests:
         values: "0x3 1x6"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-host
         alertname: HostOomKillDetected
         exp_alerts: []
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostOomKillDetected
         exp_alerts:
           - exp_labels:
@@ -21041,11 +20994,9 @@ tests:
         values: "1x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostSystemdUnitFailed
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostSystemdUnitFailed
         exp_alerts:
           - exp_labels:
@@ -21069,11 +21020,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-backup
         alertname: BackupFailed
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-backup
         alertname: BackupFailed
         exp_alerts:
           - exp_labels:
@@ -21099,11 +21048,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostInodesLow
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostInodesLow
         exp_alerts:
           - exp_labels:
@@ -21128,11 +21075,9 @@ tests:
         values: "0x2 1x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-host
         alertname: HostRootFilesystemReadOnly
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-host
         alertname: HostRootFilesystemReadOnly
         exp_alerts:
           - exp_labels:
@@ -21161,11 +21106,9 @@ tests:
         values: "0+30x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostHighLoad
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-host
         alertname: HostHighLoad
         exp_alerts:
           - exp_labels:
@@ -21187,11 +21130,9 @@ tests:
         values: "0+57x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-host
         alertname: HostDiskIOSaturation
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-host
         alertname: HostDiskIOSaturation
         exp_alerts:
           - exp_labels:
@@ -21214,11 +21155,9 @@ tests:
         values: "0.1x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostClockSkew
         exp_alerts: []
       - eval_time: 14m
-        groupname: obs-host
         alertname: HostClockSkew
         exp_alerts:
           - exp_labels:
@@ -21242,11 +21181,9 @@ tests:
         values: "16x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostClockNotSynchronising
         exp_alerts: []
       - eval_time: 14m
-        groupname: obs-host
         alertname: HostClockNotSynchronising
         exp_alerts:
           - exp_labels:
@@ -21270,11 +21207,9 @@ tests:
         values: "4294967296x25"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-host
         alertname: HostSwapHigh
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-host
         alertname: HostSwapHigh
         exp_alerts:
           - exp_labels:
@@ -21300,11 +21235,9 @@ tests:
         values: "1692000x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-backup
         alertname: BackupVerifyNotRunning
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-backup
         alertname: BackupVerifyNotRunning
         exp_alerts:
           - exp_labels:
@@ -21328,7 +21261,6 @@ tests:
         values: "1799960x20"
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-backup
         alertname: BackupVerifyNotRunning
         exp_alerts: []
 ```
@@ -21365,7 +21297,6 @@ tests:
         values: "540x5"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-measurement
         alertname: DetectionLatencyBudgetExceeded
         exp_alerts:
           - exp_labels:
@@ -21391,7 +21322,6 @@ tests:
         values: "1x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-measurement
         alertname: DetectionScenarioMissed
         exp_alerts:
           - exp_labels:
@@ -21406,7 +21336,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/DetectionScenarioMissed.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 8m
-        groupname: obs-selfmon-measurement
         alertname: DetectionScenarioMissed
         exp_alerts: []
 
@@ -21420,7 +21349,6 @@ tests:
         values: "0.4x10"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-measurement
         alertname: AlertCoverageBelowThreshold
         exp_alerts:
           - exp_labels:
@@ -21433,7 +21361,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/AlertCoverageBelowThreshold.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 8m
-        groupname: obs-selfmon-measurement
         alertname: AlertCoverageBelowThreshold
         exp_alerts: []
 ```
@@ -21463,11 +21390,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-postgres
         alertname: PostgresDown
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-postgres
         alertname: PostgresDown
         exp_alerts:
           - exp_labels:
@@ -21489,11 +21414,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-postgres
         alertname: PostgresExporterDown
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-postgres
         alertname: PostgresExporterDown
         exp_alerts:
           - exp_labels:
@@ -21515,11 +21438,9 @@ tests:
         values: "0.85x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-postgres
         alertname: PostgresTooManyConnections
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-postgres
         alertname: PostgresTooManyConnections
         exp_alerts:
           - exp_labels:
@@ -21541,11 +21462,9 @@ tests:
         values: "0x5 2x10"
     alert_rule_test:
       - eval_time: 4m
-        groupname: obs-postgres
         alertname: PostgresDeadlocksDetected
         exp_alerts: []
       - eval_time: 8m
-        groupname: obs-postgres
         alertname: PostgresDeadlocksDetected
         exp_alerts:
           - exp_labels:
@@ -21572,11 +21491,9 @@ tests:
         values: "0+600x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-postgres
         alertname: PostgresLowCacheHitRatio
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-postgres
         alertname: PostgresLowCacheHitRatio
         exp_alerts:
           - exp_labels:
@@ -21597,11 +21514,9 @@ tests:
         values: "600x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-postgres
         alertname: PostgresLongRunningTransaction
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-postgres
         alertname: PostgresLongRunningTransaction
         exp_alerts:
           - exp_labels:
@@ -21627,11 +21542,9 @@ tests:
         values: "0+80x25"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-postgres
         alertname: PostgresHighRollbackRatio
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-postgres
         alertname: PostgresHighRollbackRatio
         exp_alerts:
           - exp_labels:
@@ -21669,11 +21582,9 @@ tests:
         values: "1x3 0x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-targets
         alertname: VMAgentDown
         exp_alerts: []
       - eval_time: 10m
-        groupname: obs-selfmon-targets
         alertname: VMAgentDown
         exp_alerts:
           - exp_labels:
@@ -21696,7 +21607,6 @@ tests:
         values: "1x5"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-watchdog
         alertname: Watchdog
         exp_alerts:
           - exp_labels:
@@ -21714,7 +21624,6 @@ tests:
         values: "1x4 0x6"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-chaos-e2e
         alertname: ChaosE2ETest
         exp_alerts:
           - exp_labels:
@@ -21728,7 +21637,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/ChaosE2ETest.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 9m
-        groupname: obs-chaos-e2e
         alertname: ChaosE2ETest
         exp_alerts: []
 
@@ -21747,11 +21655,9 @@ tests:
         values: "2000x28"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesLimitExceeded
         exp_alerts: []
       - eval_time: 8m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesLimitExceeded
         exp_alerts:
           - exp_labels:
@@ -21766,7 +21672,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/ScrapeTargetSeriesLimitExceeded.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 25m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesNearLimit
         exp_alerts: []
 
@@ -21784,7 +21689,6 @@ tests:
         values: "0x25 500+500x15"
     alert_rule_test:
       - eval_time: 18m
-        groupname: obs-selfmon-cardinality
         alertname: VMAgentSeriesLimitNearlyReached
         exp_alerts:
           - exp_labels:
@@ -21798,11 +21702,9 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/VMAgentSeriesLimitNearlyReached.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 20m
-        groupname: obs-selfmon-cardinality
         alertname: VMAgentSeriesLimitDropping
         exp_alerts: []
       - eval_time: 30m
-        groupname: obs-selfmon-cardinality
         alertname: VMAgentSeriesLimitDropping
         exp_alerts:
           - exp_labels:
@@ -21823,11 +21725,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-selfmon-targets
         alertname: MonitoringComponentDown
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-selfmon-targets
         alertname: MonitoringComponentDown
         exp_alerts:
           - exp_labels:
@@ -21850,11 +21750,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-targets
         alertname: ExporterDown
         exp_alerts: []
       - eval_time: 5m
-        groupname: obs-selfmon-targets
         alertname: ExporterDown
         exp_alerts:
           - exp_labels:
@@ -21877,11 +21775,9 @@ tests:
         values: "0x3 1024+1024x6"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentPersistentQueueDropping
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentPersistentQueueDropping
         exp_alerts:
           - exp_labels:
@@ -21902,11 +21798,9 @@ tests:
         values: "0x3 5+5x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsRowsIgnored
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsRowsIgnored
         exp_alerts:
           - exp_labels:
@@ -21930,11 +21824,9 @@ tests:
         values: "20000x20"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesNearLimit
         exp_alerts: []
       - eval_time: 17m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesNearLimit
         exp_alerts:
           - exp_labels:
@@ -21957,11 +21849,9 @@ tests:
         values: "0x3 1+1x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertNotifierErrors
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertNotifierErrors
         exp_alerts:
           - exp_labels:
@@ -21986,11 +21876,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertConfigReloadFailed
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertConfigReloadFailed
         exp_alerts:
           - exp_labels:
@@ -22014,11 +21902,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerConfigReloadFailed
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerConfigReloadFailed
         exp_alerts:
           - exp_labels:
@@ -22041,11 +21927,9 @@ tests:
         values: "0x3 1+1x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerNotificationsFailing
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerNotificationsFailing
         exp_alerts:
           - exp_labels:
@@ -22067,11 +21951,9 @@ tests:
         values: "0x3 10+10x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-logs
         alertname: AlloyLogsDropped
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-logs
         alertname: AlloyLogsDropped
         exp_alerts:
           - exp_labels:
@@ -22092,11 +21974,9 @@ tests:
         values: "100x25"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-logs
         alertname: VictoriaLogsIngestionStalled
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-selfmon-logs
         alertname: VictoriaLogsIngestionStalled
         exp_alerts:
           - exp_labels:
@@ -22117,11 +21997,9 @@ tests:
         values: "0x3 1+1x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentScrapeErrors
         exp_alerts: []
       - eval_time: 16m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentScrapeErrors
         exp_alerts:
           - exp_labels:
@@ -22146,11 +22024,9 @@ tests:
         values: "1x2 0x18"
     alert_rule_test:
       - eval_time: 8m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchPingFailing
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchPingFailing
         exp_alerts:
           - exp_labels:
@@ -22172,7 +22048,6 @@ tests:
         values: "0x20"
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchPingFailing
         exp_alerts: []
 
@@ -22186,11 +22061,9 @@ tests:
         values: "0+1000x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsHighChurn
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsHighChurn
         exp_alerts:
           - exp_labels:
@@ -22212,11 +22085,9 @@ tests:
         values: "0x3 1+1x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertRuleEvaluationErrors
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertRuleEvaluationErrors
         exp_alerts:
           - exp_labels:
@@ -22240,11 +22111,9 @@ tests:
         values: "0x3 5+5x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesExportFailing
         exp_alerts: []
       - eval_time: 16m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesExportFailing
         exp_alerts:
           - exp_labels:
@@ -22265,11 +22134,9 @@ tests:
         values: "0x3 5+5x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesRefused
         exp_alerts: []
       - eval_time: 16m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesRefused
         exp_alerts:
           - exp_labels:
@@ -22292,11 +22159,9 @@ tests:
         values: "1+1x8 9x40"
     alert_rule_test:
       - eval_time: 12m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchTimerStalled
         exp_alerts: []
       - eval_time: 25m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchTimerStalled
         exp_alerts:
           - exp_labels:
@@ -22318,7 +22183,6 @@ tests:
         values: "1+1x40"
     alert_rule_test:
       - eval_time: 25m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchTimerStalled
         exp_alerts: []
 ```
@@ -22372,7 +22236,6 @@ tests:
             value: 0.99
     alert_rule_test:
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnPage
         exp_alerts:
           - exp_labels:
@@ -22386,7 +22249,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/SLOErrorBudgetBurnPage.md'
               dashboard_uid: 'obs-demo-slo'
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnTicket
         exp_alerts:
           - exp_labels:
@@ -22414,11 +22276,9 @@ tests:
             value: 0
     alert_rule_test:
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnPage
         exp_alerts: []
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnTicket
         exp_alerts: []
 
@@ -22438,7 +22298,6 @@ tests:
             value: 0.5
     alert_rule_test:
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnPage
         exp_alerts:
           - exp_labels:

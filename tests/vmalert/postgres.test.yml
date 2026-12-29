@@ -17,11 +17,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-postgres
         alertname: PostgresDown
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-postgres
         alertname: PostgresDown
         exp_alerts:
           - exp_labels:
@@ -43,11 +41,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-postgres
         alertname: PostgresExporterDown
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-postgres
         alertname: PostgresExporterDown
         exp_alerts:
           - exp_labels:
@@ -69,11 +65,9 @@ tests:
         values: "0.85x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-postgres
         alertname: PostgresTooManyConnections
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-postgres
         alertname: PostgresTooManyConnections
         exp_alerts:
           - exp_labels:
@@ -95,11 +89,9 @@ tests:
         values: "0x5 2x10"
     alert_rule_test:
       - eval_time: 4m
-        groupname: obs-postgres
         alertname: PostgresDeadlocksDetected
         exp_alerts: []
       - eval_time: 8m
-        groupname: obs-postgres
         alertname: PostgresDeadlocksDetected
         exp_alerts:
           - exp_labels:
@@ -126,11 +118,9 @@ tests:
         values: "0+600x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-postgres
         alertname: PostgresLowCacheHitRatio
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-postgres
         alertname: PostgresLowCacheHitRatio
         exp_alerts:
           - exp_labels:
@@ -151,11 +141,9 @@ tests:
         values: "600x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-postgres
         alertname: PostgresLongRunningTransaction
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-postgres
         alertname: PostgresLongRunningTransaction
         exp_alerts:
           - exp_labels:
@@ -181,11 +169,9 @@ tests:
         values: "0+80x25"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-postgres
         alertname: PostgresHighRollbackRatio
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-postgres
         alertname: PostgresHighRollbackRatio
         exp_alerts:
           - exp_labels:

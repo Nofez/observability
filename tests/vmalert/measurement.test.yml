@@ -24,7 +24,6 @@ tests:
         values: "540x5"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-measurement
         alertname: DetectionLatencyBudgetExceeded
         exp_alerts:
           - exp_labels:
@@ -50,7 +49,6 @@ tests:
         values: "1x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-measurement
         alertname: DetectionScenarioMissed
         exp_alerts:
           - exp_labels:
@@ -65,7 +63,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/DetectionScenarioMissed.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 8m
-        groupname: obs-selfmon-measurement
         alertname: DetectionScenarioMissed
         exp_alerts: []
 
@@ -79,7 +76,6 @@ tests:
         values: "0.4x10"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-measurement
         alertname: AlertCoverageBelowThreshold
         exp_alerts:
           - exp_labels:
@@ -92,6 +88,5 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/AlertCoverageBelowThreshold.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 8m
-        groupname: obs-selfmon-measurement
         alertname: AlertCoverageBelowThreshold
         exp_alerts: []

@@ -16,11 +16,9 @@ tests:
         values: "1x3 0x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-targets
         alertname: VMAgentDown
         exp_alerts: []
       - eval_time: 10m
-        groupname: obs-selfmon-targets
         alertname: VMAgentDown
         exp_alerts:
           - exp_labels:
@@ -43,7 +41,6 @@ tests:
         values: "1x5"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-watchdog
         alertname: Watchdog
         exp_alerts:
           - exp_labels:
@@ -61,7 +58,6 @@ tests:
         values: "1x4 0x6"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-chaos-e2e
         alertname: ChaosE2ETest
         exp_alerts:
           - exp_labels:
@@ -75,7 +71,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/ChaosE2ETest.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 9m
-        groupname: obs-chaos-e2e
         alertname: ChaosE2ETest
         exp_alerts: []
 
@@ -94,11 +89,9 @@ tests:
         values: "2000x28"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesLimitExceeded
         exp_alerts: []
       - eval_time: 8m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesLimitExceeded
         exp_alerts:
           - exp_labels:
@@ -113,7 +106,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/ScrapeTargetSeriesLimitExceeded.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 25m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesNearLimit
         exp_alerts: []
 
@@ -131,7 +123,6 @@ tests:
         values: "0x25 500+500x15"
     alert_rule_test:
       - eval_time: 18m
-        groupname: obs-selfmon-cardinality
         alertname: VMAgentSeriesLimitNearlyReached
         exp_alerts:
           - exp_labels:
@@ -145,11 +136,9 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/VMAgentSeriesLimitNearlyReached.md'
               dashboard_uid: 'obs-lab-overview'
       - eval_time: 20m
-        groupname: obs-selfmon-cardinality
         alertname: VMAgentSeriesLimitDropping
         exp_alerts: []
       - eval_time: 30m
-        groupname: obs-selfmon-cardinality
         alertname: VMAgentSeriesLimitDropping
         exp_alerts:
           - exp_labels:
@@ -170,11 +159,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 1m
-        groupname: obs-selfmon-targets
         alertname: MonitoringComponentDown
         exp_alerts: []
       - eval_time: 4m
-        groupname: obs-selfmon-targets
         alertname: MonitoringComponentDown
         exp_alerts:
           - exp_labels:
@@ -197,11 +184,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-targets
         alertname: ExporterDown
         exp_alerts: []
       - eval_time: 5m
-        groupname: obs-selfmon-targets
         alertname: ExporterDown
         exp_alerts:
           - exp_labels:
@@ -224,11 +209,9 @@ tests:
         values: "0x3 1024+1024x6"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentPersistentQueueDropping
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentPersistentQueueDropping
         exp_alerts:
           - exp_labels:
@@ -249,11 +232,9 @@ tests:
         values: "0x3 5+5x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsRowsIgnored
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsRowsIgnored
         exp_alerts:
           - exp_labels:
@@ -277,11 +258,9 @@ tests:
         values: "20000x20"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesNearLimit
         exp_alerts: []
       - eval_time: 17m
-        groupname: obs-selfmon-cardinality
         alertname: ScrapeTargetSeriesNearLimit
         exp_alerts:
           - exp_labels:
@@ -304,11 +283,9 @@ tests:
         values: "0x3 1+1x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertNotifierErrors
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertNotifierErrors
         exp_alerts:
           - exp_labels:
@@ -333,11 +310,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertConfigReloadFailed
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertConfigReloadFailed
         exp_alerts:
           - exp_labels:
@@ -361,11 +336,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerConfigReloadFailed
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerConfigReloadFailed
         exp_alerts:
           - exp_labels:
@@ -388,11 +361,9 @@ tests:
         values: "0x3 1+1x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerNotificationsFailing
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-alerting
         alertname: AlertmanagerNotificationsFailing
         exp_alerts:
           - exp_labels:
@@ -414,11 +385,9 @@ tests:
         values: "0x3 10+10x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-logs
         alertname: AlloyLogsDropped
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-logs
         alertname: AlloyLogsDropped
         exp_alerts:
           - exp_labels:
@@ -439,11 +408,9 @@ tests:
         values: "100x25"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-logs
         alertname: VictoriaLogsIngestionStalled
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-selfmon-logs
         alertname: VictoriaLogsIngestionStalled
         exp_alerts:
           - exp_labels:
@@ -464,11 +431,9 @@ tests:
         values: "0x3 1+1x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentScrapeErrors
         exp_alerts: []
       - eval_time: 16m
-        groupname: obs-selfmon-victoriametrics
         alertname: VMAgentScrapeErrors
         exp_alerts:
           - exp_labels:
@@ -493,11 +458,9 @@ tests:
         values: "1x2 0x18"
     alert_rule_test:
       - eval_time: 8m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchPingFailing
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchPingFailing
         exp_alerts:
           - exp_labels:
@@ -519,7 +482,6 @@ tests:
         values: "0x20"
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchPingFailing
         exp_alerts: []
 
@@ -533,11 +495,9 @@ tests:
         values: "0+1000x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsHighChurn
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-selfmon-victoriametrics
         alertname: VictoriaMetricsHighChurn
         exp_alerts:
           - exp_labels:
@@ -559,11 +519,9 @@ tests:
         values: "0x3 1+1x15"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertRuleEvaluationErrors
         exp_alerts: []
       - eval_time: 11m
-        groupname: obs-selfmon-alerting
         alertname: VMAlertRuleEvaluationErrors
         exp_alerts:
           - exp_labels:
@@ -587,11 +545,9 @@ tests:
         values: "0x3 5+5x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesExportFailing
         exp_alerts: []
       - eval_time: 16m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesExportFailing
         exp_alerts:
           - exp_labels:
@@ -612,11 +568,9 @@ tests:
         values: "0x3 5+5x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesRefused
         exp_alerts: []
       - eval_time: 16m
-        groupname: obs-selfmon-logs
         alertname: AlloyTracesRefused
         exp_alerts:
           - exp_labels:
@@ -639,11 +593,9 @@ tests:
         values: "1+1x8 9x40"
     alert_rule_test:
       - eval_time: 12m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchTimerStalled
         exp_alerts: []
       - eval_time: 25m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchTimerStalled
         exp_alerts:
           - exp_labels:
@@ -665,6 +617,5 @@ tests:
         values: "1+1x40"
     alert_rule_test:
       - eval_time: 25m
-        groupname: obs-selfmon-watchdog
         alertname: DeadManSwitchTimerStalled
         exp_alerts: []

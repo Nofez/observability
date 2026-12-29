@@ -17,11 +17,9 @@ tests:
         values: "0.95x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-containers
         alertname: ContainerMemoryNearLimit
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-containers
         alertname: ContainerMemoryNearLimit
         exp_alerts:
           - exp_labels:
@@ -42,11 +40,9 @@ tests:
         values: "0x3 1x6"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-containers
         alertname: ContainerOomKilled
         exp_alerts: []
       - eval_time: 5m
-        groupname: obs-containers
         alertname: ContainerOomKilled
         exp_alerts:
           - exp_labels:
@@ -71,11 +67,9 @@ tests:
         values: "100x20 200 300 400 400 400"
     alert_rule_test:
       - eval_time: 20m
-        groupname: obs-containers
         alertname: ContainerRestartLoop
         exp_alerts: []
       - eval_time: 24m
-        groupname: obs-containers
         alertname: ContainerRestartLoop
         exp_alerts:
           - exp_labels:
@@ -101,11 +95,9 @@ tests:
         values: "0+100x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-containers
         alertname: ContainerCpuThrottlingHigh
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-containers
         alertname: ContainerCpuThrottlingHigh
         exp_alerts:
           - exp_labels:

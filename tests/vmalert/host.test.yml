@@ -27,7 +27,6 @@ tests:
             value: 0.1
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-host
         alertname: HostDiskSpaceLow
         exp_alerts:
           - exp_labels:
@@ -56,7 +55,6 @@ tests:
         values: "1x20"
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-host
         alertname: HostDiskSpaceLow
         exp_alerts: []
 
@@ -68,11 +66,9 @@ tests:
         values: "1x2 0x10"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-backup
         alertname: BackupVerifyFailed
         exp_alerts: []
       - eval_time: 8m
-        groupname: obs-backup
         alertname: BackupVerifyFailed
         exp_alerts:
           - exp_labels:
@@ -94,11 +90,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostExporterDown
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostExporterDown
         exp_alerts:
           - exp_labels:
@@ -120,11 +114,9 @@ tests:
         values: "0.95x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostHighCpuUsage
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostHighCpuUsage
         exp_alerts:
           - exp_labels:
@@ -145,7 +137,6 @@ tests:
         values: "0.95x10"
     alert_rule_test:
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostMemoryHigh
         exp_alerts:
           - exp_labels:
@@ -166,11 +157,9 @@ tests:
         values: "0x3 1x6"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-host
         alertname: HostOomKillDetected
         exp_alerts: []
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostOomKillDetected
         exp_alerts:
           - exp_labels:
@@ -192,11 +181,9 @@ tests:
         values: "1x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostSystemdUnitFailed
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostSystemdUnitFailed
         exp_alerts:
           - exp_labels:
@@ -220,11 +207,9 @@ tests:
         values: "1x2 0x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-backup
         alertname: BackupFailed
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-backup
         alertname: BackupFailed
         exp_alerts:
           - exp_labels:
@@ -250,11 +235,9 @@ tests:
         values: "0x10"
     alert_rule_test:
       - eval_time: 3m
-        groupname: obs-host
         alertname: HostInodesLow
         exp_alerts: []
       - eval_time: 7m
-        groupname: obs-host
         alertname: HostInodesLow
         exp_alerts:
           - exp_labels:
@@ -279,11 +262,9 @@ tests:
         values: "0x2 1x8"
     alert_rule_test:
       - eval_time: 2m
-        groupname: obs-host
         alertname: HostRootFilesystemReadOnly
         exp_alerts: []
       - eval_time: 6m
-        groupname: obs-host
         alertname: HostRootFilesystemReadOnly
         exp_alerts:
           - exp_labels:
@@ -312,11 +293,9 @@ tests:
         values: "0+30x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostHighLoad
         exp_alerts: []
       - eval_time: 12m
-        groupname: obs-host
         alertname: HostHighLoad
         exp_alerts:
           - exp_labels:
@@ -338,11 +317,9 @@ tests:
         values: "0+57x30"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-host
         alertname: HostDiskIOSaturation
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-host
         alertname: HostDiskIOSaturation
         exp_alerts:
           - exp_labels:
@@ -365,11 +342,9 @@ tests:
         values: "0.1x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostClockSkew
         exp_alerts: []
       - eval_time: 14m
-        groupname: obs-host
         alertname: HostClockSkew
         exp_alerts:
           - exp_labels:
@@ -393,11 +368,9 @@ tests:
         values: "16x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-host
         alertname: HostClockNotSynchronising
         exp_alerts: []
       - eval_time: 14m
-        groupname: obs-host
         alertname: HostClockNotSynchronising
         exp_alerts:
           - exp_labels:
@@ -421,11 +394,9 @@ tests:
         values: "4294967296x25"
     alert_rule_test:
       - eval_time: 10m
-        groupname: obs-host
         alertname: HostSwapHigh
         exp_alerts: []
       - eval_time: 20m
-        groupname: obs-host
         alertname: HostSwapHigh
         exp_alerts:
           - exp_labels:
@@ -451,11 +422,9 @@ tests:
         values: "1692000x20"
     alert_rule_test:
       - eval_time: 5m
-        groupname: obs-backup
         alertname: BackupVerifyNotRunning
         exp_alerts: []
       - eval_time: 15m
-        groupname: obs-backup
         alertname: BackupVerifyNotRunning
         exp_alerts:
           - exp_labels:
@@ -479,6 +448,5 @@ tests:
         values: "1799960x20"
     alert_rule_test:
       - eval_time: 15m
-        groupname: obs-backup
         alertname: BackupVerifyNotRunning
         exp_alerts: []

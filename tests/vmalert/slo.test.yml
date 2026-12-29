@@ -41,7 +41,6 @@ tests:
             value: 0.99
     alert_rule_test:
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnPage
         exp_alerts:
           - exp_labels:
@@ -55,7 +54,6 @@ tests:
               runbook_url: 'https://grafana.lab.test/runbooks/SLOErrorBudgetBurnPage.md'
               dashboard_uid: 'obs-demo-slo'
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnTicket
         exp_alerts:
           - exp_labels:
@@ -83,11 +81,9 @@ tests:
             value: 0
     alert_rule_test:
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnPage
         exp_alerts: []
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnTicket
         exp_alerts: []
 
@@ -107,7 +103,6 @@ tests:
             value: 0.5
     alert_rule_test:
       - eval_time: 30m
-        groupname: obs-slo-alerts
         alertname: SLOErrorBudgetBurnPage
         exp_alerts:
           - exp_labels:
