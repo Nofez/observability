@@ -322,7 +322,7 @@ flowchart LR
 | `DemoAppHighLatencyP95` | critical | 15s (demo-app) | 1m | 30s | 30s | 5m | 5m | 10s | **7m25s** | 12m25s |
 | `DemoAppNoTraffic` | info | 15s (demo-app) | 1m | 30s | 30s | 5m | 10m | 30s | **12m45s** | 17m45s |
 | `DemoAppDbUnhealthy` | critical | 15s (demo-app) | 0 | 30s | 30s | 0 | 1m | 10s | **2m25s** | 2m25s |
-| `EndpointDown` | critical | 15s (blackbox-http,blackbox-http-auth) | 0 | 30s | 30s | 0 | 2m | 10s | **3m25s** | 3m25s |
+| `EndpointDown` | critical | 15s (blackbox-http-auth,blackbox-http) | 0 | 30s | 30s | 0 | 2m | 10s | **3m25s** | 3m25s |
 | `ExternalEndpointUnreachable` | warning | 1m (blackbox-http-external) | 0 | 30s | 30s | 0 | 10m | 30s | **12m30s** | 12m30s |
 | `TcpPortUnreachable` | warning | 15s (blackbox-tcp) | 0 | 30s | 30s | 0 | 2m | 30s | **3m45s** | 3m45s |
 | `IcmpUnreachable` | warning | 15s (blackbox-icmp) | 0 | 30s | 30s | 0 | 2m | 30s | **3m45s** | 3m45s |
@@ -331,7 +331,7 @@ flowchart LR
 | `ExternalDnsProbeFailed` | info | 15s (blackbox-dns) | 0 | 30s | 30s | 0 | 10m | 30s | **11m45s** | 11m45s |
 | `TlsCertExpiringSoon` | warning | 15s (blackbox-http,blackbox-http-auth (явно)) | 1m30s | 30s | 30s | 0 | 10m | 30s | **13m15s** | 13m15s |
 | `TlsCertExpiringSoon` | critical | 15s (blackbox-http,blackbox-http-auth (явно)) | 1m30s | 30s | 30s | 0 | 10m | 10s | **12m55s** | 12m55s |
-| `ProbeSlow` | info | 15s (blackbox-http,blackbox-http-auth) | 0 | 30s | 30s | 5m | 10m | 30s | **11m45s** | 16m45s |
+| `ProbeSlow` | info | 15s (blackbox-http-auth,blackbox-http) | 0 | 30s | 30s | 5m | 10m | 30s | **11m45s** | 16m45s |
 | `ChaosE2ETest` | warning | 0 (нет scrape) | 0 | 30s | 15s | 0 | 0 | 5s | **50s** | 50s |
 | `ContainerMemoryNearLimit` | warning | 30s (cadvisor) | 1m | 30s | 30s | 0 | 5m | 30s | **8m** | 8m |
 | `ContainerCpuThrottlingHigh` | warning | 30s (cadvisor) | 0 | 30s | 30s | 5m | 15m | 30s | **17m** | 22m |
@@ -367,8 +367,8 @@ flowchart LR
 | `PostgresLongRunningTransaction` | warning | 15s (postgres) | 0 | 30s | 30s | 0 | 2m | 30s | **3m45s** | 3m45s |
 | `PostgresHighRollbackRatio` | warning | 15s (postgres) | 0 | 30s | 30s | 5m | 10m | 30s | **11m45s** | 16m45s |
 | `VMAgentDown` | critical | 30s (vmagent-watchdog) | 0 | 30s | 30s | 0 | 2m | 10s | **3m40s** | 3m40s |
-| `MonitoringComponentDown` | critical | 15s (victoriametrics,victorialogs,vmalert,alloy,vmalert-logs,grafana,alertmanager,victoriatraces) | 0 | 30s | 30s | 0 | 2m | 10s | **3m25s** | 3m25s |
-| `ExporterDown` | warning | 30s (cadvisor,blackbox-exporter) | 0 | 30s | 30s | 0 | 3m | 30s | **5m** | 5m |
+| `MonitoringComponentDown` | critical | 15s (vmalert-logs,vmalert,alloy,grafana,victoriametrics,alertmanager,victoriatraces,victorialogs) | 0 | 30s | 30s | 0 | 2m | 10s | **3m25s** | 3m25s |
+| `ExporterDown` | warning | 30s (blackbox-exporter,cadvisor) | 0 | 30s | 30s | 0 | 3m | 30s | **5m** | 5m |
 | `VMAgentRemoteWriteBacklog` | warning | 15s (vmagent) | 0 | 30s | 30s | 0 | 10m | 30s | **11m45s** | 11m45s |
 | `VMAgentPersistentQueueDropping` | critical | 15s (vmagent) | 0 | 30s | 30s | 5m | 0 | 10s | **1m25s** | 6m25s |
 | `VMAgentScrapeErrors` | info | 15s (vmagent) | 0 | 30s | 30s | 10m | 10m | 30s | **11m45s** | 21m45s |
@@ -383,9 +383,9 @@ flowchart LR
 | `DetectionLatencyBudgetExceeded` | warning | 15s (node) | 0 | 30s | 1m | 0 | 0 | 30s | **2m15s** | 2m15s |
 | `DetectionScenarioMissed` | warning | 15s (node) | 0 | 30s | 1m | 0 | 0 | 30s | **2m15s** | 2m15s |
 | `AlertCoverageBelowThreshold` | info | 15s (node) | 0 | 30s | 1m | 0 | 0 | 30s | **2m15s** | 2m15s |
-| `VMAlertRuleEvaluationErrors` | warning | 15s (vmalert,vmalert-logs) | 0 | 30s | 30s | 5m | 5m | 30s | **6m45s** | 11m45s |
-| `VMAlertNotifierErrors` | critical | 15s (vmalert,vmalert-logs) | 0 | 30s | 30s | 5m | 5m | 10s | **6m25s** | 11m25s |
-| `VMAlertConfigReloadFailed` | warning | 15s (vmalert,vmalert-logs) | 0 | 30s | 30s | 0 | 1m | 30s | **2m45s** | 2m45s |
+| `VMAlertRuleEvaluationErrors` | warning | 15s (vmalert-logs,vmalert) | 0 | 30s | 30s | 5m | 5m | 30s | **6m45s** | 11m45s |
+| `VMAlertNotifierErrors` | critical | 15s (vmalert-logs,vmalert) | 0 | 30s | 30s | 5m | 5m | 10s | **6m25s** | 11m25s |
+| `VMAlertConfigReloadFailed` | warning | 15s (vmalert-logs,vmalert) | 0 | 30s | 30s | 0 | 1m | 30s | **2m45s** | 2m45s |
 | `AlertmanagerConfigReloadFailed` | warning | 15s (alertmanager) | 0 | 30s | 30s | 0 | 1m | 30s | **2m45s** | 2m45s |
 | `AlertmanagerNotificationsFailing` | warning | 15s (alertmanager) | 0 | 30s | 30s | 5m | 5m | 30s | **6m45s** | 11m45s |
 | `VictoriaLogsIngestionStalled` | warning | 15s (victorialogs) | 0 | 30s | 1m | 10m | 10m | 30s | **12m15s** | 22m15s |
@@ -1908,219 +1908,222 @@ flowchart LR
 | 8 | `.gitignore` | ✅ |
 | 9 | `.gitlab-ci.yml` | ✅ |
 | 10 | `.gitleaks.toml` | ✅ |
-| 11 | `.pre-commit-config.yaml` | ✅ |
-| 12 | `.yamllint.yml` | ✅ |
-| 13 | `CHANGELOG.md` | ✅ |
-| 14 | `CONTRIBUTING.md` | ✅ |
-| 15 | `LICENSE` | ✅ |
-| 16 | `Makefile` | ✅ |
-| 17 | `SECURITY.md` | ✅ |
-| 18 | `app/.dockerignore` | ✅ |
-| 19 | `app/Dockerfile` | ✅ |
-| 20 | `app/init.sql` | ✅ |
-| 21 | `app/initdb/10-roles.sh` | ✅ |
-| 22 | `app/main.py` | ✅ |
-| 23 | `app/requirements.txt` | ✅ |
-| 24 | `ci/detection-jobs.txt` | ✅ |
-| 25 | `ci/label-allowlist.txt` | ✅ |
-| 26 | `ci/label-baseline.txt` | ✅ |
-| 27 | `ci/tool-versions.env` | ✅ |
-| 28 | `cloud-init/meta-data` | ✅ |
-| 29 | `cloud-init/network-config.example` | ✅ |
-| 30 | `cloud-init/user-data.example` | ✅ |
-| 31 | `configs/alertmanager/alertmanager.offline.yml` | ✅ |
-| 32 | `configs/alertmanager/alertmanager.yml` | ✅ |
-| 33 | `configs/alertmanager/templates/email.tmpl` | ✅ |
-| 34 | `configs/alertmanager/templates/telegram.tmpl` | ✅ |
-| 35 | `configs/alloy/config.alloy` | ✅ |
-| 36 | `configs/blackbox/blackbox.yml` | ✅ |
-| 37 | `configs/grafana/dashboards/Applications/demo-app-red.json` | ✅ |
-| 38 | `configs/grafana/dashboards/Applications/demo-app-slo.json` | ✅ |
-| 39 | `configs/grafana/dashboards/Community/README.md` | ✅ |
-| 40 | `configs/grafana/dashboards/Logs/logs-explorer.json` | ✅ |
-| 41 | `configs/grafana/dashboards/Overview/lab-overview.json` | ✅ |
-| 42 | `configs/grafana/provisioning/alerting/contact-points.yml` | ✅ |
-| 43 | `configs/grafana/provisioning/dashboards/dashboards.yml` | ✅ |
-| 44 | `configs/grafana/provisioning/datasources/datasources.yml` | ✅ |
-| 45 | `configs/nginx/nginx.conf` | ✅ |
-| 46 | `configs/nginx/snippets/proxy-common.conf` | ✅ |
-| 47 | `configs/nginx/snippets/security-headers.conf` | ✅ |
-| 48 | `configs/nginx/snippets/tls.conf` | ✅ |
-| 49 | `configs/nginx/templates/lab.conf.template` | ✅ |
-| 50 | `configs/victoriametrics/scrape.yml` | ✅ |
-| 51 | `configs/vmagent/targets/blackbox-dns.yml` | ✅ |
-| 52 | `configs/vmagent/targets/blackbox-icmp.yml` | ✅ |
-| 53 | `configs/vmagent/targets/blackbox-tcp.yml` | ✅ |
-| 54 | `configs/vmagent/vmagent.yml` | ✅ |
-| 55 | `configs/vmalert/rules-logs/logs-alerts.yml` | ✅ |
-| 56 | `configs/vmalert/rules/alerts-app.yml` | ✅ |
-| 57 | `configs/vmalert/rules/alerts-blackbox.yml` | ✅ |
-| 58 | `configs/vmalert/rules/alerts-chaos.yml` | ✅ |
-| 59 | `configs/vmalert/rules/alerts-containers.yml` | ✅ |
-| 60 | `configs/vmalert/rules/alerts-host.yml` | ✅ |
-| 61 | `configs/vmalert/rules/alerts-postgres.yml` | ✅ |
-| 62 | `configs/vmalert/rules/alerts-selfmon.yml` | ✅ |
-| 63 | `configs/vmalert/rules/recording.yml` | ✅ |
-| 64 | `configs/vmalert/rules/slo-demo-app.yml` | ✅ |
-| 65 | `docker-compose.debug.yml` | ✅ |
-| 66 | `docker-compose.minio.yml` | ✅ |
-| 67 | `docker-compose.yml` | ✅ |
-| 68 | `docker/minio/Dockerfile` | ✅ |
-| 69 | `docs/adr/0001-victoriametrics-stack.md` | ✅ |
-| 70 | `docs/adr/0002-terraform-foundation-compose-runtime.md` | ✅ |
-| 71 | `docs/adr/0003-logs-victorialogs-alloy.md` | ✅ |
-| 72 | `docs/adr/0004-traces-victoriatraces.md` | ✅ |
-| 73 | `docs/adr/0005-backup-scope-and-verification.md` | ✅ |
-| 74 | `docs/adr/0006-slo-multiwindow-burn-rate.md` | ✅ |
-| 75 | `docs/adr/0007-log-based-alerting.md` | ✅ |
-| 76 | `docs/adr/0008-config-testing-without-deploy.md` | ✅ |
-| 77 | `docs/adr/0009-runbooks-and-notification-links.md` | ✅ |
-| 78 | `docs/adr/0010-measurable-observability.md` | ✅ |
-| 79 | `docs/adr/0011-generated-docs-outside-readme.md` | ✅ |
-| 80 | `docs/adr/0012-external-dead-mans-switch.md` | ✅ |
-| 81 | `docs/adr/README.md` | ✅ |
-| 82 | `docs/blind-spots.md` | ✅ |
-| 83 | `docs/first-run.md` | ✅ |
-| 84 | `docs/github-setup.md` | ✅ |
-| 85 | `docs/runbooks/AlertCoverageBelowThreshold.md` | ✅ |
-| 86 | `docs/runbooks/AlertmanagerConfigReloadFailed.md` | ✅ |
-| 87 | `docs/runbooks/AlertmanagerNotificationsFailing.md` | ✅ |
-| 88 | `docs/runbooks/AlloyLogsDropped.md` | ✅ |
-| 89 | `docs/runbooks/AlloyTracesExportFailing.md` | ✅ |
-| 90 | `docs/runbooks/AlloyTracesRefused.md` | ✅ |
-| 91 | `docs/runbooks/BackupFailed.md` | ✅ |
-| 92 | `docs/runbooks/BackupOffsiteTooOld.md` | ✅ |
-| 93 | `docs/runbooks/BackupTooOld.md` | ✅ |
-| 94 | `docs/runbooks/BackupVerifyFailed.md` | ✅ |
-| 95 | `docs/runbooks/BackupVerifyNotRunning.md` | ✅ |
-| 96 | `docs/runbooks/ChaosE2ETest.md` | ✅ |
-| 97 | `docs/runbooks/ContainerCpuThrottlingHigh.md` | ✅ |
-| 98 | `docs/runbooks/ContainerFatalLogs.md` | ✅ |
-| 99 | `docs/runbooks/ContainerMemoryNearLimit.md` | ✅ |
-| 100 | `docs/runbooks/ContainerOomKilled.md` | ✅ |
-| 101 | `docs/runbooks/ContainerRestartLoop.md` | ✅ |
-| 102 | `docs/runbooks/DeadManSwitchPingFailing.md` | ✅ |
-| 103 | `docs/runbooks/DeadManSwitchTimerStalled.md` | ✅ |
-| 104 | `docs/runbooks/DemoAppDbUnhealthy.md` | ✅ |
-| 105 | `docs/runbooks/DemoAppDown.md` | ✅ |
-| 106 | `docs/runbooks/DemoAppErrorLogBurst.md` | ✅ |
-| 107 | `docs/runbooks/DemoAppHigh5xxRate.md` | ✅ |
-| 108 | `docs/runbooks/DemoAppHighLatencyP95.md` | ✅ |
-| 109 | `docs/runbooks/DemoAppNoTraffic.md` | ✅ |
-| 110 | `docs/runbooks/DetectionLatencyBudgetExceeded.md` | ✅ |
-| 111 | `docs/runbooks/DetectionScenarioMissed.md` | ✅ |
-| 112 | `docs/runbooks/DnsProbeFailed.md` | ✅ |
-| 113 | `docs/runbooks/EdgeBasicAuthBruteForce.md` | ✅ |
-| 114 | `docs/runbooks/EdgeHttp5xxLogBurst.md` | ✅ |
-| 115 | `docs/runbooks/EndpointDown.md` | ✅ |
-| 116 | `docs/runbooks/ExporterDown.md` | ✅ |
-| 117 | `docs/runbooks/ExternalDnsProbeFailed.md` | ✅ |
-| 118 | `docs/runbooks/ExternalEndpointUnreachable.md` | ✅ |
-| 119 | `docs/runbooks/HostClockNotSynchronising.md` | ✅ |
-| 120 | `docs/runbooks/HostClockSkew.md` | ✅ |
-| 121 | `docs/runbooks/HostDiskIOSaturation.md` | ✅ |
-| 122 | `docs/runbooks/HostDiskSpaceLow.md` | ✅ |
-| 123 | `docs/runbooks/HostDiskWillFillIn24h.md` | ✅ |
-| 124 | `docs/runbooks/HostExporterDown.md` | ✅ |
-| 125 | `docs/runbooks/HostHighCpuUsage.md` | ✅ |
-| 126 | `docs/runbooks/HostHighLoad.md` | ✅ |
-| 127 | `docs/runbooks/HostInodesLow.md` | ✅ |
-| 128 | `docs/runbooks/HostMemoryHigh.md` | ✅ |
-| 129 | `docs/runbooks/HostOomKillDetected.md` | ✅ |
-| 130 | `docs/runbooks/HostRebooted.md` | ✅ |
-| 131 | `docs/runbooks/HostRootFilesystemReadOnly.md` | ✅ |
-| 132 | `docs/runbooks/HostSwapHigh.md` | ✅ |
-| 133 | `docs/runbooks/HostSystemdUnitFailed.md` | ✅ |
-| 134 | `docs/runbooks/IcmpUnreachable.md` | ✅ |
-| 135 | `docs/runbooks/InternetEgressDown.md` | ✅ |
-| 136 | `docs/runbooks/LogsWatchdog.md` | ✅ |
-| 137 | `docs/runbooks/MonitoringComponentDown.md` | ✅ |
-| 138 | `docs/runbooks/PostgresDeadlocksDetected.md` | ✅ |
-| 139 | `docs/runbooks/PostgresDown.md` | ✅ |
-| 140 | `docs/runbooks/PostgresExporterDown.md` | ✅ |
-| 141 | `docs/runbooks/PostgresHighRollbackRatio.md` | ✅ |
-| 142 | `docs/runbooks/PostgresLongRunningTransaction.md` | ✅ |
-| 143 | `docs/runbooks/PostgresLowCacheHitRatio.md` | ✅ |
-| 144 | `docs/runbooks/PostgresTooManyConnections.md` | ✅ |
-| 145 | `docs/runbooks/ProbeSlow.md` | ✅ |
-| 146 | `docs/runbooks/README.md` | ✅ |
-| 147 | `docs/runbooks/SLOErrorBudgetBurnPage.md` | ✅ |
-| 148 | `docs/runbooks/SLOErrorBudgetBurnTicket.md` | ✅ |
-| 149 | `docs/runbooks/SSHBruteForceDetected.md` | ✅ |
-| 150 | `docs/runbooks/SSHLoginFromPublicAddress.md` | ✅ |
-| 151 | `docs/runbooks/ScrapeTargetSeriesLimitExceeded.md` | ✅ |
-| 152 | `docs/runbooks/ScrapeTargetSeriesNearLimit.md` | ✅ |
-| 153 | `docs/runbooks/SudoAuthFailure.md` | ✅ |
-| 154 | `docs/runbooks/TcpPortUnreachable.md` | ✅ |
-| 155 | `docs/runbooks/TlsCertExpiringSoon.md` | ✅ |
-| 156 | `docs/runbooks/VMAgentDown.md` | ✅ |
-| 157 | `docs/runbooks/VMAgentPersistentQueueDropping.md` | ✅ |
-| 158 | `docs/runbooks/VMAgentRemoteWriteBacklog.md` | ✅ |
-| 159 | `docs/runbooks/VMAgentScrapeErrors.md` | ✅ |
-| 160 | `docs/runbooks/VMAgentSeriesLimitDropping.md` | ✅ |
-| 161 | `docs/runbooks/VMAgentSeriesLimitNearlyReached.md` | ✅ |
-| 162 | `docs/runbooks/VMAlertConfigReloadFailed.md` | ✅ |
-| 163 | `docs/runbooks/VMAlertNotifierErrors.md` | ✅ |
-| 164 | `docs/runbooks/VMAlertRuleEvaluationErrors.md` | ✅ |
-| 165 | `docs/runbooks/VMComponentErrorLogs.md` | ✅ |
-| 166 | `docs/runbooks/VictoriaLogsIngestionStalled.md` | ✅ |
-| 167 | `docs/runbooks/VictoriaMetricsDiskLow.md` | ✅ |
-| 168 | `docs/runbooks/VictoriaMetricsHighChurn.md` | ✅ |
-| 169 | `docs/runbooks/VictoriaMetricsRowsIgnored.md` | ✅ |
-| 170 | `docs/runbooks/Watchdog.md` | ✅ |
-| 171 | `make.env.example` | ✅ |
-| 172 | `renovate.json` | ✅ |
-| 173 | `scripts/alert-coverage.sh` | ✅ |
-| 174 | `scripts/annotate.sh` | ✅ |
-| 175 | `scripts/backup-offsite-schedule.sh` | ✅ |
-| 176 | `scripts/backup-offsite.sh` | ✅ |
-| 177 | `scripts/backup-verify.sh` | ✅ |
-| 178 | `scripts/backup.sh` | ✅ |
-| 179 | `scripts/chaos-test.sh` | ✅ |
-| 180 | `scripts/deadman-ping.sh` | ✅ |
-| 181 | `scripts/detection-model.sh` | ✅ |
-| 182 | `scripts/doctor.sh` | ✅ |
-| 183 | `scripts/fetch-dashboards.sh` | ✅ |
-| 184 | `scripts/grafana-rbac.sh` | ✅ |
-| 185 | `scripts/label-lint.sh` | ✅ |
-| 186 | `scripts/lib/common.sh` | ✅ |
-| 187 | `scripts/lib/detection.sh` | ✅ |
-| 188 | `scripts/lint.sh` | ✅ |
-| 189 | `scripts/readme-sync.sh` | ✅ |
-| 190 | `scripts/restore.sh` | ✅ |
-| 191 | `scripts/silence.sh` | ✅ |
-| 192 | `scripts/traffic-gen.sh` | ✅ |
-| 193 | `scripts/verify.sh` | ✅ |
-| 194 | `scripts/vm-bootstrap.sh` | ✅ |
-| 195 | `systemd/obs-backup.service` | ✅ |
-| 196 | `systemd/obs-backup.timer` | ✅ |
-| 197 | `systemd/obs-deadman.service` | ✅ |
-| 198 | `systemd/obs-deadman.timer` | ✅ |
-| 199 | `terraform/.tflint.hcl` | ✅ |
-| 200 | `terraform/backend.tf` | ✅ |
-| 201 | `terraform/docker_foundation.tf` | ✅ |
-| 202 | `terraform/main.tf` | ✅ |
-| 203 | `terraform/outputs.tf` | ✅ |
-| 204 | `terraform/providers.tf` | ✅ |
-| 205 | `terraform/secrets.tf` | ✅ |
-| 206 | `terraform/templates/allowlist.conf.tftpl` | ✅ |
-| 207 | `terraform/templates/stack.env.tftpl` | ✅ |
-| 208 | `terraform/terraform.tfvars.example` | ✅ |
-| 209 | `terraform/tests/plan.tftest.hcl` | ✅ |
-| 210 | `terraform/tls.tf` | ✅ |
-| 211 | `terraform/variables.tf` | ✅ |
-| 212 | `terraform/versions.tf` | ✅ |
-| 213 | `tests/alert-coverage.min` | ✅ |
-| 214 | `tests/alertmanager/routes.txt` | ✅ |
-| 215 | `tests/e2e/scenarios.txt` | ✅ |
-| 216 | `tests/vmalert/app.test.yml` | ✅ |
-| 217 | `tests/vmalert/blackbox.test.yml` | ✅ |
-| 218 | `tests/vmalert/containers.test.yml` | ✅ |
-| 219 | `tests/vmalert/host.test.yml` | ✅ |
-| 220 | `tests/vmalert/measurement.test.yml` | ✅ |
-| 221 | `tests/vmalert/postgres.test.yml` | ✅ |
-| 222 | `tests/vmalert/selfmon.test.yml` | ✅ |
-| 223 | `tests/vmalert/slo.test.yml` | ✅ |
+| 11 | `.gitleaksignore` | ✅ |
+| 12 | `.pre-commit-config.yaml` | ✅ |
+| 13 | `.yamllint.yml` | ✅ |
+| 14 | `CHANGELOG.md` | ✅ |
+| 15 | `CONTRIBUTING.md` | ✅ |
+| 16 | `LICENSE` | ✅ |
+| 17 | `Makefile` | ✅ |
+| 18 | `SECURITY.md` | ✅ |
+| 19 | `app/.dockerignore` | ✅ |
+| 20 | `app/Dockerfile` | ✅ |
+| 21 | `app/init.sql` | ✅ |
+| 22 | `app/initdb/10-roles.sh` | ✅ |
+| 23 | `app/main.py` | ✅ |
+| 24 | `app/requirements.txt` | ✅ |
+| 25 | `ci/detection-jobs.txt` | ✅ |
+| 26 | `ci/label-allowlist.txt` | ✅ |
+| 27 | `ci/label-baseline.txt` | ✅ |
+| 28 | `ci/tool-versions.env` | ✅ |
+| 29 | `cloud-init/meta-data` | ✅ |
+| 30 | `cloud-init/network-config.example` | ✅ |
+| 31 | `cloud-init/user-data.example` | ✅ |
+| 32 | `configs/alertmanager/alertmanager.offline.yml` | ✅ |
+| 33 | `configs/alertmanager/alertmanager.yml` | ✅ |
+| 34 | `configs/alertmanager/templates/email.tmpl` | ✅ |
+| 35 | `configs/alertmanager/templates/telegram.tmpl` | ✅ |
+| 36 | `configs/alloy/config.alloy` | ✅ |
+| 37 | `configs/blackbox/blackbox.yml` | ✅ |
+| 38 | `configs/grafana/dashboards/Applications/demo-app-red.json` | ✅ |
+| 39 | `configs/grafana/dashboards/Applications/demo-app-slo.json` | ✅ |
+| 40 | `configs/grafana/dashboards/Community/README.md` | ✅ |
+| 41 | `configs/grafana/dashboards/Logs/logs-explorer.json` | ✅ |
+| 42 | `configs/grafana/dashboards/Overview/lab-overview.json` | ✅ |
+| 43 | `configs/grafana/provisioning/alerting/contact-points.yml` | ✅ |
+| 44 | `configs/grafana/provisioning/dashboards/dashboards.yml` | ✅ |
+| 45 | `configs/grafana/provisioning/datasources/datasources.yml` | ✅ |
+| 46 | `configs/nginx/nginx.conf` | ✅ |
+| 47 | `configs/nginx/snippets/proxy-common.conf` | ✅ |
+| 48 | `configs/nginx/snippets/security-headers.conf` | ✅ |
+| 49 | `configs/nginx/snippets/tls.conf` | ✅ |
+| 50 | `configs/nginx/templates/lab.conf.template` | ✅ |
+| 51 | `configs/victoriametrics/scrape.yml` | ✅ |
+| 52 | `configs/vmagent/targets/blackbox-dns.yml` | ✅ |
+| 53 | `configs/vmagent/targets/blackbox-icmp.yml` | ✅ |
+| 54 | `configs/vmagent/targets/blackbox-tcp.yml` | ✅ |
+| 55 | `configs/vmagent/vmagent.yml` | ✅ |
+| 56 | `configs/vmalert/rules-logs/logs-alerts.yml` | ✅ |
+| 57 | `configs/vmalert/rules/alerts-app.yml` | ✅ |
+| 58 | `configs/vmalert/rules/alerts-blackbox.yml` | ✅ |
+| 59 | `configs/vmalert/rules/alerts-chaos.yml` | ✅ |
+| 60 | `configs/vmalert/rules/alerts-containers.yml` | ✅ |
+| 61 | `configs/vmalert/rules/alerts-host.yml` | ✅ |
+| 62 | `configs/vmalert/rules/alerts-postgres.yml` | ✅ |
+| 63 | `configs/vmalert/rules/alerts-selfmon.yml` | ✅ |
+| 64 | `configs/vmalert/rules/recording.yml` | ✅ |
+| 65 | `configs/vmalert/rules/slo-demo-app.yml` | ✅ |
+| 66 | `docker-compose.debug.yml` | ✅ |
+| 67 | `docker-compose.minio.yml` | ✅ |
+| 68 | `docker-compose.yml` | ✅ |
+| 69 | `docker/minio/Dockerfile` | ✅ |
+| 70 | `docs/adr/0001-victoriametrics-stack.md` | ✅ |
+| 71 | `docs/adr/0002-terraform-foundation-compose-runtime.md` | ✅ |
+| 72 | `docs/adr/0003-logs-victorialogs-alloy.md` | ✅ |
+| 73 | `docs/adr/0004-traces-victoriatraces.md` | ✅ |
+| 74 | `docs/adr/0005-backup-scope-and-verification.md` | ✅ |
+| 75 | `docs/adr/0006-slo-multiwindow-burn-rate.md` | ✅ |
+| 76 | `docs/adr/0007-log-based-alerting.md` | ✅ |
+| 77 | `docs/adr/0008-config-testing-without-deploy.md` | ✅ |
+| 78 | `docs/adr/0009-runbooks-and-notification-links.md` | ✅ |
+| 79 | `docs/adr/0010-measurable-observability.md` | ✅ |
+| 80 | `docs/adr/0011-generated-docs-outside-readme.md` | ✅ |
+| 81 | `docs/adr/0012-external-dead-mans-switch.md` | ✅ |
+| 82 | `docs/adr/README.md` | ✅ |
+| 83 | `docs/blind-spots.md` | ✅ |
+| 84 | `docs/first-run-log-2026-12-29.md` | ✅ |
+| 85 | `docs/first-run.md` | ✅ |
+| 86 | `docs/github-setup.md` | ✅ |
+| 87 | `docs/runbooks/AlertCoverageBelowThreshold.md` | ✅ |
+| 88 | `docs/runbooks/AlertmanagerConfigReloadFailed.md` | ✅ |
+| 89 | `docs/runbooks/AlertmanagerNotificationsFailing.md` | ✅ |
+| 90 | `docs/runbooks/AlloyLogsDropped.md` | ✅ |
+| 91 | `docs/runbooks/AlloyTracesExportFailing.md` | ✅ |
+| 92 | `docs/runbooks/AlloyTracesRefused.md` | ✅ |
+| 93 | `docs/runbooks/BackupFailed.md` | ✅ |
+| 94 | `docs/runbooks/BackupOffsiteTooOld.md` | ✅ |
+| 95 | `docs/runbooks/BackupTooOld.md` | ✅ |
+| 96 | `docs/runbooks/BackupVerifyFailed.md` | ✅ |
+| 97 | `docs/runbooks/BackupVerifyNotRunning.md` | ✅ |
+| 98 | `docs/runbooks/ChaosE2ETest.md` | ✅ |
+| 99 | `docs/runbooks/ContainerCpuThrottlingHigh.md` | ✅ |
+| 100 | `docs/runbooks/ContainerFatalLogs.md` | ✅ |
+| 101 | `docs/runbooks/ContainerMemoryNearLimit.md` | ✅ |
+| 102 | `docs/runbooks/ContainerOomKilled.md` | ✅ |
+| 103 | `docs/runbooks/ContainerRestartLoop.md` | ✅ |
+| 104 | `docs/runbooks/DeadManSwitchPingFailing.md` | ✅ |
+| 105 | `docs/runbooks/DeadManSwitchTimerStalled.md` | ✅ |
+| 106 | `docs/runbooks/DemoAppDbUnhealthy.md` | ✅ |
+| 107 | `docs/runbooks/DemoAppDown.md` | ✅ |
+| 108 | `docs/runbooks/DemoAppErrorLogBurst.md` | ✅ |
+| 109 | `docs/runbooks/DemoAppHigh5xxRate.md` | ✅ |
+| 110 | `docs/runbooks/DemoAppHighLatencyP95.md` | ✅ |
+| 111 | `docs/runbooks/DemoAppNoTraffic.md` | ✅ |
+| 112 | `docs/runbooks/DetectionLatencyBudgetExceeded.md` | ✅ |
+| 113 | `docs/runbooks/DetectionScenarioMissed.md` | ✅ |
+| 114 | `docs/runbooks/DnsProbeFailed.md` | ✅ |
+| 115 | `docs/runbooks/EdgeBasicAuthBruteForce.md` | ✅ |
+| 116 | `docs/runbooks/EdgeHttp5xxLogBurst.md` | ✅ |
+| 117 | `docs/runbooks/EndpointDown.md` | ✅ |
+| 118 | `docs/runbooks/ExporterDown.md` | ✅ |
+| 119 | `docs/runbooks/ExternalDnsProbeFailed.md` | ✅ |
+| 120 | `docs/runbooks/ExternalEndpointUnreachable.md` | ✅ |
+| 121 | `docs/runbooks/HostClockNotSynchronising.md` | ✅ |
+| 122 | `docs/runbooks/HostClockSkew.md` | ✅ |
+| 123 | `docs/runbooks/HostDiskIOSaturation.md` | ✅ |
+| 124 | `docs/runbooks/HostDiskSpaceLow.md` | ✅ |
+| 125 | `docs/runbooks/HostDiskWillFillIn24h.md` | ✅ |
+| 126 | `docs/runbooks/HostExporterDown.md` | ✅ |
+| 127 | `docs/runbooks/HostHighCpuUsage.md` | ✅ |
+| 128 | `docs/runbooks/HostHighLoad.md` | ✅ |
+| 129 | `docs/runbooks/HostInodesLow.md` | ✅ |
+| 130 | `docs/runbooks/HostMemoryHigh.md` | ✅ |
+| 131 | `docs/runbooks/HostOomKillDetected.md` | ✅ |
+| 132 | `docs/runbooks/HostRebooted.md` | ✅ |
+| 133 | `docs/runbooks/HostRootFilesystemReadOnly.md` | ✅ |
+| 134 | `docs/runbooks/HostSwapHigh.md` | ✅ |
+| 135 | `docs/runbooks/HostSystemdUnitFailed.md` | ✅ |
+| 136 | `docs/runbooks/IcmpUnreachable.md` | ✅ |
+| 137 | `docs/runbooks/InternetEgressDown.md` | ✅ |
+| 138 | `docs/runbooks/LogsWatchdog.md` | ✅ |
+| 139 | `docs/runbooks/MonitoringComponentDown.md` | ✅ |
+| 140 | `docs/runbooks/PostgresDeadlocksDetected.md` | ✅ |
+| 141 | `docs/runbooks/PostgresDown.md` | ✅ |
+| 142 | `docs/runbooks/PostgresExporterDown.md` | ✅ |
+| 143 | `docs/runbooks/PostgresHighRollbackRatio.md` | ✅ |
+| 144 | `docs/runbooks/PostgresLongRunningTransaction.md` | ✅ |
+| 145 | `docs/runbooks/PostgresLowCacheHitRatio.md` | ✅ |
+| 146 | `docs/runbooks/PostgresTooManyConnections.md` | ✅ |
+| 147 | `docs/runbooks/ProbeSlow.md` | ✅ |
+| 148 | `docs/runbooks/README.md` | ✅ |
+| 149 | `docs/runbooks/SLOErrorBudgetBurnPage.md` | ✅ |
+| 150 | `docs/runbooks/SLOErrorBudgetBurnTicket.md` | ✅ |
+| 151 | `docs/runbooks/SSHBruteForceDetected.md` | ✅ |
+| 152 | `docs/runbooks/SSHLoginFromPublicAddress.md` | ✅ |
+| 153 | `docs/runbooks/ScrapeTargetSeriesLimitExceeded.md` | ✅ |
+| 154 | `docs/runbooks/ScrapeTargetSeriesNearLimit.md` | ✅ |
+| 155 | `docs/runbooks/SudoAuthFailure.md` | ✅ |
+| 156 | `docs/runbooks/TcpPortUnreachable.md` | ✅ |
+| 157 | `docs/runbooks/TlsCertExpiringSoon.md` | ✅ |
+| 158 | `docs/runbooks/VMAgentDown.md` | ✅ |
+| 159 | `docs/runbooks/VMAgentPersistentQueueDropping.md` | ✅ |
+| 160 | `docs/runbooks/VMAgentRemoteWriteBacklog.md` | ✅ |
+| 161 | `docs/runbooks/VMAgentScrapeErrors.md` | ✅ |
+| 162 | `docs/runbooks/VMAgentSeriesLimitDropping.md` | ✅ |
+| 163 | `docs/runbooks/VMAgentSeriesLimitNearlyReached.md` | ✅ |
+| 164 | `docs/runbooks/VMAlertConfigReloadFailed.md` | ✅ |
+| 165 | `docs/runbooks/VMAlertNotifierErrors.md` | ✅ |
+| 166 | `docs/runbooks/VMAlertRuleEvaluationErrors.md` | ✅ |
+| 167 | `docs/runbooks/VMComponentErrorLogs.md` | ✅ |
+| 168 | `docs/runbooks/VictoriaLogsIngestionStalled.md` | ✅ |
+| 169 | `docs/runbooks/VictoriaMetricsDiskLow.md` | ✅ |
+| 170 | `docs/runbooks/VictoriaMetricsHighChurn.md` | ✅ |
+| 171 | `docs/runbooks/VictoriaMetricsRowsIgnored.md` | ✅ |
+| 172 | `docs/runbooks/Watchdog.md` | ✅ |
+| 173 | `make.env.example` | ✅ |
+| 174 | `renovate.json` | ✅ |
+| 175 | `scripts/alert-coverage.sh` | ✅ |
+| 176 | `scripts/annotate.sh` | ✅ |
+| 177 | `scripts/backup-offsite-schedule.sh` | ✅ |
+| 178 | `scripts/backup-offsite.sh` | ✅ |
+| 179 | `scripts/backup-verify.sh` | ✅ |
+| 180 | `scripts/backup.sh` | ✅ |
+| 181 | `scripts/chaos-test.sh` | ✅ |
+| 182 | `scripts/deadman-ping.sh` | ✅ |
+| 183 | `scripts/detection-model.sh` | ✅ |
+| 184 | `scripts/doctor.sh` | ✅ |
+| 185 | `scripts/fetch-dashboards.sh` | ✅ |
+| 186 | `scripts/grafana-rbac.sh` | ✅ |
+| 187 | `scripts/label-lint.sh` | ✅ |
+| 188 | `scripts/lib/common.sh` | ✅ |
+| 189 | `scripts/lib/detection.sh` | ✅ |
+| 190 | `scripts/lint.sh` | ✅ |
+| 191 | `scripts/readme-sync.sh` | ✅ |
+| 192 | `scripts/restore.sh` | ✅ |
+| 193 | `scripts/silence.sh` | ✅ |
+| 194 | `scripts/traffic-gen.sh` | ✅ |
+| 195 | `scripts/verify.sh` | ✅ |
+| 196 | `scripts/vm-bootstrap.sh` | ✅ |
+| 197 | `systemd/obs-backup.service` | ✅ |
+| 198 | `systemd/obs-backup.timer` | ✅ |
+| 199 | `systemd/obs-deadman.service` | ✅ |
+| 200 | `systemd/obs-deadman.timer` | ✅ |
+| 201 | `terraform/.terraform.lock.hcl` | ✅ |
+| 202 | `terraform/.tflint.hcl` | ✅ |
+| 203 | `terraform/backend.tf` | ✅ |
+| 204 | `terraform/docker_foundation.tf` | ✅ |
+| 205 | `terraform/main.tf` | ✅ |
+| 206 | `terraform/outputs.tf` | ✅ |
+| 207 | `terraform/providers.tf` | ✅ |
+| 208 | `terraform/secrets.tf` | ✅ |
+| 209 | `terraform/templates/allowlist.conf.tftpl` | ✅ |
+| 210 | `terraform/templates/stack.env.tftpl` | ✅ |
+| 211 | `terraform/terraform.tfvars.example` | ✅ |
+| 212 | `terraform/tests/plan.tftest.hcl` | ✅ |
+| 213 | `terraform/tls.tf` | ✅ |
+| 214 | `terraform/variables.tf` | ✅ |
+| 215 | `terraform/versions.tf` | ✅ |
+| 216 | `tests/alert-coverage.min` | ✅ |
+| 217 | `tests/alertmanager/routes.txt` | ✅ |
+| 218 | `tests/e2e/scenarios.txt` | ✅ |
+| 219 | `tests/vmalert/app.test.yml` | ✅ |
+| 220 | `tests/vmalert/blackbox.test.yml` | ✅ |
+| 221 | `tests/vmalert/containers.test.yml` | ✅ |
+| 222 | `tests/vmalert/host.test.yml` | ✅ |
+| 223 | `tests/vmalert/measurement.test.yml` | ✅ |
+| 224 | `tests/vmalert/postgres.test.yml` | ✅ |
+| 225 | `tests/vmalert/selfmon.test.yml` | ✅ |
+| 226 | `tests/vmalert/slo.test.yml` | ✅ |
 
 #### Сервисы Docker Compose
 
@@ -2145,14 +2148,14 @@ flowchart LR
 | `docker-compose.yml` | `demo-app` | `${STACK_PREFIX}-demo-app:${DEMO_APP_VERSION:-1.0.0}` | default |
 | `docker-compose.yml` | `traffic-gen` | `curlimages/curl:8.14.1` | default |
 | `docker-compose.yml` | `nginx` | `nginxinc/nginx-unprivileged:1.30.6-alpine` | default |
-| `docker-compose.yml` | `mailpit` | `axllent/mailpit:v1.30.0` | offline |
-| `docker-compose.yml` | `vmbackup` | `victoriametrics/vmbackup:v1.158.0` | tools |
-| `docker-compose.yml` | `vmrestore` | `victoriametrics/vmrestore:v1.158.0` | tools |
-| `docker-compose.yml` | `toolbox` | `curlimages/curl:8.14.1` | tools |
-| `docker-compose.yml` | `voltool` | `alpine:3.22.2` | tools |
-| `docker-compose.minio.yml` | `minio` | `${STACK_PREFIX}-minio:RELEASE.2025-10-15T17-29-55Z` | backup-s3 |
-| `docker-compose.minio.yml` | `minio-init` | `rclone/rclone:1.69.1` | backup-s3 |
-| `docker-compose.minio.yml` | `rclone` | `rclone/rclone:1.69.1` | tools |
+| `docker-compose.yml` | `mailpit` | `axllent/mailpit:v1.30.0` | ["offline"] |
+| `docker-compose.yml` | `vmbackup` | `victoriametrics/vmbackup:v1.158.0` | ["tools"] |
+| `docker-compose.yml` | `vmrestore` | `victoriametrics/vmrestore:v1.158.0` | ["tools"] |
+| `docker-compose.yml` | `toolbox` | `curlimages/curl:8.14.1` | ["tools"] |
+| `docker-compose.yml` | `voltool` | `alpine:3.22.2` | ["tools"] |
+| `docker-compose.minio.yml` | `minio` | `${STACK_PREFIX}-minio:RELEASE.2025-10-15T17-29-55Z` | ["backup-s3"] |
+| `docker-compose.minio.yml` | `minio-init` | `rclone/rclone:1.69.1` | ["backup-s3"] |
+| `docker-compose.minio.yml` | `rclone` | `rclone/rclone:1.69.1` | ["tools"] |
 
 #### Scrape jobs (vmagent + встроенный scraper VictoriaMetrics)
 

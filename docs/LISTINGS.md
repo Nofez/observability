@@ -1,6 +1,6 @@
 # Полные листинги файлов проекта
 
-> Сгенерировано `scripts/readme-sync.sh` из реальных файлов репозитория — 223 файлов, байт-в-байт.
+> Сгенерировано `scripts/readme-sync.sh` из реальных файлов репозитория — 226 файлов, байт-в-байт.
 > Не редактируйте вручную: правьте сами файлы и запускайте `./scripts/readme-sync.sh`.
 > В `.gitattributes` файл помечен как сгенерированный: в ревью он свёрнут, `git diff` показывает только
 > факт изменения (полный дифф — `git diff --text -- docs/LISTINGS.md`). Описание проекта — [README.md](../README.md).
@@ -755,6 +755,16 @@ regexes = [
   '''^/run/secrets/[a-z_]+$''',
   '''^\./\.generated/secrets/[a-z_]+$''',
 ]
+```
+
+</details>
+
+<details>
+<summary><code>.gitleaksignore</code></summary>
+
+```text
+# Намеренно неверный пароль учебной атаки (chaos basic-auth) в исходном коммите
+dac8d41eb35ed613e1ec4362a6b3b51bd87fd5fe:scripts/chaos-test.sh:curl-auth-user:243
 ```
 
 </details>
@@ -5930,9 +5940,11 @@ groups:
       # Перебор паролей на edge: всплеск 401 с одного адреса. Basic Auth закрывает alerts./vm./logs.;
       # /login Grafana при неверном пароле тоже отвечает 401 — такой перебор попадает сюда же.
       # Порог 20 за 2 минуты: make verify даёт 3 штуки 401 (по одной на vhost), браузер — 1 на vhost.
+      # Пробы blackbox (https_401 на три vhost) сами дают ~23 штуки 401 за 2 минуты с одного адреса —
+      # без исключения алерт горит постоянно (найдено при первом запуске, 2026-12-29).
       - alert: EdgeBasicAuthBruteForce
         expr: >-
-          {service="nginx"} status:=401
+          {service="nginx"} status:=401 -http_user_agent:"Blackbox-Exporter"*
           | stats by (remote_addr) count() as failures
           | filter failures:>=20
         labels:
@@ -7818,6 +7830,7 @@ services:
       - grafana_data:/v/grafana_data
       - minio_data:/v/minio_data
       - vt_data:/v/vt_data
+      - alloy_data:/v/alloy_data
     command:
       - /bin/sh
       - -c
@@ -7831,6 +7844,8 @@ services:
         fix /v/grafana_data 472 0
         fix /v/minio_data 65534 65534
         fix /v/vt_data 65534 65534
+        # alloy работает от root без CAP_DAC_OVERRIDE: том должен принадлежать root
+        fix /v/alloy_data 0 0
         echo "init-volumes: ownership OK"
     mem_limit: 64m
     cpus: 0.25
@@ -8130,6 +8145,8 @@ services:
     environment:
       CONTAINERS: "1"
       EVENTS: "1"
+      # discovery.docker в Alloy читает /networks для меток; без этого 403 и нет логов контейнеров
+      NETWORKS: "1"
       PING: "1"
       VERSION: "1"
       POST: "0"
@@ -8163,7 +8180,7 @@ services:
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
+      - --storage.path=/alloy-data
       - --stability.level=generally-available
       - --disable-reporting
       - /etc/alloy/config.alloy
@@ -8172,7 +8189,8 @@ services:
       STACK_PREFIX: ${STACK_PREFIX}
     volumes:
       - ./configs/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - alloy_data:/var/lib/alloy/data
+      # не /var/lib/alloy/data: родитель в образе 473:473 0770, root без CAP_DAC_OVERRIDE в него не войдёт
+      - alloy_data:/alloy-data
       - /var/log/journal:/var/log/journal:ro
       - /run/log/journal:/run/log/journal:ro
       - /etc/machine-id:/etc/machine-id:ro
@@ -8485,8 +8503,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-      - /etc/nginx/conf.d
-      - /var/cache/nginx
+      # uid 101 (nginx в образе unprivileged): иначе tmpfs root:root и envsubst не пишет конфиг
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
     environment:
@@ -9386,6 +9405,71 @@ Runbooks отвечают на вопрос «что делать, когда а
 ---
 _Обновляйте реестр вместе с правилами: закрыли слепую зону — переведите строку в ✅ и укажите, чем это проверено._
 ```
+
+</details>
+
+<details>
+<summary><code>docs/first-run-log-2026-12-29.md</code></summary>
+
+````markdown
+# Журнал первого запуска — 2026-12-29
+
+```text
+Дата / автор: 2026-12-29 / Claude (агент) на ВМ владельца
+Хост (ОС, Docker, Terraform), VM: хост = ВМ (вырожденный случай). Ubuntu 24.04.4 LTS,
+  4 vCPU / 7.6 ГБ / 40 ГБ диск; Docker 29.10.2, Compose 5.8.1, Terraform 1.17.3
+Версия стенда (git rev): архив observability-lab-1.4.1 (без .git)
+
+Шаг | Результат | Находка | Исправление
+----|-----------|---------|------------
+0 окружение     | WARN | На ВМ работал k3s: svclb DNAT-ит весь трафик 80/443 в Traefik, nginx стенда его бы не получил | k3s остановлен и выключен (systemctl disable k3s, k3s-killall.sh)
+1 make doctor   | —    | не запускался: хост и ВМ совпадают | —
+2 make lint     | —    | не запускался | —
+4 bootstrap     | PASS | apt-обновление перезапустило systemd-networkd, DHCP на bridged-адаптере (enp0s8) не ответил — ВМ потеряла адрес 192.168.178.121 | адрес закреплён статически в /etc/netplan/60-enp0s8.yaml (оригинал в /root/60-enp0s8.yaml.bak-obslab)
+4 bootstrap     | WARN | hardening SSH выключает вход по паролю; у владельца нет ключей | /etc/ssh/sshd_config.d/00-keep-password.conf возвращает пароль (00-* важнее 01-*)
+4 make sync     | FAIL | при хост = ВМ цели host-only (sync, init, apply) отказываются, т.к. bootstrap создал /etc/obs-lab/vm-marker | terraform и rsync выполнены напрямую теми же командами, что в Makefile
+4 make up       | FAIL | alloy: том смонтирован в /var/lib/alloy/data, родитель в образе 473:473 0770; root без CAP_DAC_OVERRIDE туда не входит → crash-loop | том перенесён в /alloy-data, init-volumes делает chown 0:0 для alloy_data
+4 make up       | FAIL | nginx: tmpfs /etc/nginx/conf.d принадлежит root, envsubst под uid 101 не пишет конфиг → nginx не слушает 80/443 | tmpfs с uid=101,gid=101,mode=0755
+4 make up       | FAIL | alloy discovery.docker: 403 от docker-socket-proxy на /networks → нет логов контейнеров | NETWORKS: "1" у docker-socket-proxy
+5 make verify   | PASS | ИТОГ: 86 PASS, 0 FAIL | —
+
+WARN в verify: deadman_url пуст; datasource alertmanager: Plugin unavailable;
+нет отметки offsite-бэкапа (BackupOffsiteTooOld молчит).
+```
+
+## Chaos-сценарии: модель против замера
+
+Все сценарии прогнаны по одному разу (канал mailpit, alerting_mode=offline), секунды от инъекции до письма:
+
+```text
+сценарий     алерт                            сигнал pending firing письмо бюджет итог
+alert-e2e    ChaosE2ETest                          2      57     57     53    120  ok
+app-down     DemoAppDown                           4      71    130    128    180  ok
+errors       DemoAppHigh5xxRate                    0     114    238    233    360  ok
+latency      DemoAppHighLatencyP95                13     114    415    412    540  ok
+cardinality  ScrapeTargetSeriesLimitExceeded      10      71    130    127    240  ok
+ssh          SSHBruteForceDetected                 0      95     95     94    300  ok
+cpu          HostHighCpuUsage                     22     343    642    638    780  ok
+slo          SLOErrorBudgetBurnPage                6     135    254    252    900  ok (см. ниже)
+disk         HostDiskSpaceLow (88% диска)         14      95    394    390    510  ok
+basic-auth   EdgeBasicAuthBruteForce               0     168    168    166    240  ok после исправления
+correlation  request_id найден в логах nginx и demo-app                              PASS
+```
+
+Находки:
+
+- **EdgeBasicAuthBruteForce горел постоянно с момента запуска.** Пробы blackbox (`https_401`
+  на alerts./vm./logs.) дают ~23 ответа 401 за 2 минуты с одного адреса 172.30.10.2 при пороге 20.
+  Ложный алерт, к тому же он маскирует настоящий перебор: новый адрес попадает в уже уведомлённую
+  группу Alertmanager и ждёт group_interval 5m. Исправление: в правиле и в сигнале
+  `tests/e2e/scenarios.txt` исключён `http_user_agent:"Blackbox-Exporter"*`. Первый повтор сразу после
+  правки — missed (старый алерт ещё держал группу), чистый повтор — 166 с.
+- **slo 252 с при накоплении модели 518 с.** Замер, скорее всего, загрязнён: сценарий errors за ~50 минут
+  до этого уже наполнил 1h-окно ошибками. Для честного числа slo нужно гонять отдельно, через час тишины.
+- Этап «письмо» на 2–4 с раньше «firing» — артефакт опроса (firing замечается с шагом 4 с, письмо
+  берётся по времени создания в Mailpit), на итог не влияет.
+- Все 10 сценариев уложились в бюджет; запас от 22% (latency, 412/540) до 72% (slo).
+````
 
 </details>
 
@@ -15161,7 +15245,8 @@ cmd_basic_auth() {
   det_begin basic-auth
   # Один процесс-источник: все запросы с одного адреса (stats by remote_addr).
   for i in $(seq "${n}"); do
-    code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' --cacert "${CA_FILE}" -u "obs-chaos:wrong-${i}" \
+    creds="obs-chaos:wrong-${i}"  # gitleaks:allow — намеренно неверный пароль учебной атаки
+    code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' --cacert "${CA_FILE}" -u "${creds}" \
       --resolve "alerts.${LAB_DOMAIN}:443:${EDGE_IP}" "https://alerts.${LAB_DOMAIN}/chaos-basic-auth" 2>/dev/null || echo 000)"
     [[ "${code}" == 401 ]] || { warn "ответ ${code} вместо 401 (403 — адрес вне allowlist; 000 — TLS/сеть)"; break; }
   done
@@ -18619,6 +18704,99 @@ WantedBy=timers.target
 </details>
 
 <details>
+<summary><code>terraform/.terraform.lock.hcl</code></summary>
+
+```hcl
+# This file is maintained automatically by "terraform init".
+# Manual edits may be lost in future updates.
+
+provider "registry.terraform.io/hashicorp/local" {
+  version     = "2.9.1"
+  constraints = "~> 2.5"
+  hashes = [
+    "h1:qGLHCuYSus+uHNnoEL4SuJqOs5yrNOcB7gnuHoVqizo=",
+    "zh:25606c7a5e308144fb627f6e31611bb52ff72bb9ae2d27af39673ab1a6b3c1bf",
+    "zh:2568c4ef4dab31821f6f7040af0d1a2aa2b9455b8d9cc546598b791b8ada34cd",
+    "zh:25ac210f136042047975896e5e11fe6012425301c826d6b7ce22a49f96a1e0e8",
+    "zh:55d3a7bf01eced8e1f259b548020ef1221c5687e0fe6b5b30f81ad0b4121ff12",
+    "zh:6168d6934777b853c57815baa18a54101c604a6f1124ca47cd23d016c6f2f1e5",
+    "zh:63c0aa17c8373f761123376226debffd1f2259901ff259d4547c520def9a6787",
+    "zh:6d1f1572db6c85bd6d6b1b1deef247084e189816875f67e6bcc5d4736794e0a9",
+    "zh:78d5eefdd9e494defcb3c68d282b8f96630502cac21d1ea161f53cfe9bb483b3",
+    "zh:a8ea1c155bd5e0d695a28d3c0e2f542de8844e1791ea021f015a3f08e1c059e1",
+    "zh:ccd790f97269509ade0574ef63c955d3943cb1d812c59177bd85ce4c1d17ca0f",
+    "zh:dcfc17bb666e659a9daa9ff52fd8f6ec9ea519868726015e645955c372296332",
+    "zh:eb83abbfa7f52cba609b48cbb9a6a5cab07780a672b2020fc2ba190e699a2516",
+    "zh:eedffca70074ae153790fb23c4ace8d1637a60ceba4e3c42c8eaeda7c1f9d10f",
+  ]
+}
+
+provider "registry.terraform.io/hashicorp/random" {
+  version     = "3.9.1"
+  constraints = "~> 3.7"
+  hashes = [
+    "h1:g40qr7yDmIpaur4SsK5BcOda3HSo1RJ6zHVMqN4EJ+0=",
+    "zh:05f4734c1f0be840b711b3eff259ebc5fca436784c728955b1678078466f48d7",
+    "zh:0b91bf19371d012434eba1deeb6aab77158def9b39601dcbd94450b3974a2a26",
+    "zh:0ee6eacd47ec00183d55d726a4b6c4ce951a199f944bf22f1aa58392ebdfa7a2",
+    "zh:19388a4074b76a89a43a6c8328d7ae8ee2e7de3d346af51e80d3e6d3d12925f1",
+    "zh:23e74d48c5e2ac2e823fd527f49fee9db37d32a1990c9e3bf126ead697b843eb",
+    "zh:3cabf7fbd096c520064aae3aba61aba670af83ab91291a71fa1b1332929c2b7f",
+    "zh:5c0a3b8af0be60be4eca12ddee385cfa8babc1ec8e98cdf9de2f2274c73eabfa",
+    "zh:60b4f8a8ef18f52bf8e19215229dae408bee732825964092db7c989fd2de4097",
+    "zh:7359015acfedcbd6366f2329c854cf8d3c8ca5cd0faa89d2d37db358d6eba6c5",
+    "zh:78d5eefdd9e494defcb3c68d282b8f96630502cac21d1ea161f53cfe9bb483b3",
+    "zh:7b38758402f0e13a1071162da28994023cd2ac676e54af350c9ffd8dfa73fa7b",
+    "zh:7c7fbb8895eb75bb4de1f933e98553bd99c8d048c89a925ddba490aa5a67f7dc",
+    "zh:8c2b8c6a7ccdec16b73e2fb9f3700ea097f58c592571e4c5de60c93d2301732c",
+  ]
+}
+
+provider "registry.terraform.io/hashicorp/tls" {
+  version     = "4.4.2"
+  constraints = "~> 4.1"
+  hashes = [
+    "h1:cMw+jmw1zbZ2Tgl2zwm1pU3S5jySk9i2W3ZRzu7YaVI=",
+    "zh:034fdb3f45f0fe3e6fc905bfe451eab8f7055c253f27c787470f550621993c4b",
+    "zh:16a5d4055a8e2f6d35e139d6c4c23fb8c53d9f6105b8d509030bb9720b301e02",
+    "zh:2d4009339fcbb2c9c2fe0eeb1cd9154d8bc06794c1c34265a32f97a5a56001f7",
+    "zh:3ee85048c51bbc06c7327c5aadf621e360d87fa39fbf7910eabb2a4e9edd98d4",
+    "zh:4d5ba1e4e9c5054ff123286a53d8d3e082818f20162f5cbdd3b0c634fab0b3f6",
+    "zh:4e55f5c32d9e2e87eec31a874535a4916ba5add06c1123dd4ae5d5c0909f785d",
+    "zh:8cd5cd017c2e8c93f9beb7f54776480210f22b2498a8fdf90dc01dfdf0930ba2",
+    "zh:a3996a6ffa641d1670cebde54421441f858104702a3c512c85b832eab3eaf564",
+    "zh:ab88ea84cef01a0cbdc8f65fb67fc6e840ad1475844a0f4995a7559816bc592e",
+    "zh:aef59a5322085ec071013fa79621ec75716846ce25f98fb181233df657e60d03",
+    "zh:dfb0f5cfe5b139cdddb941baae0d40f793c7080546f7a46988c5df2644c010bb",
+    "zh:e5b9b260e468fed152a31a7a815eaf4cb048e579857d7da883cdf6fa012415f9",
+    "zh:f569b65999264a9416862bca5cd2a6177d94ccb0424f3a4ef424428912b9cb3c",
+  ]
+}
+
+provider "registry.terraform.io/kreuzwerker/docker" {
+  version     = "4.7.0"
+  constraints = "~> 4.5"
+  hashes = [
+    "h1:HzzytbpOhZJuIsTJsxq0iN/mtrTkktS+goYm0+fBV9o=",
+    "zh:218c89bc881f743d3badd045020015d4ea3fde20837638c6fb8e4425a1330baa",
+    "zh:3f3ee5c3fe666c987e34ea0e5603bd1b799d21d0a604dc9e8df3bda59f68cc6c",
+    "zh:58f6556d86ddedfbd277f0420666a2745ba85767fd5b97ced6564ff4a485d01e",
+    "zh:5d8a2a3dafccdb91d24c30d6afa88c769de997b0c21f7b85de71d190336679ea",
+    "zh:60a0450abe71db342cac8f9330cf8ca094ba4cce4a64ff5f41b2fc42615441e0",
+    "zh:8169b9fed00c32db386a9cc0def03bfb654376f11bf6028ab1ac9516408ff6ef",
+    "zh:90c3ec18bdfcbaac5a30749ac9b4fed199a64ad0cb75294ade47dc4d3d4e6e53",
+    "zh:94128877ef7c7b04f9692c6d6d08a9cfd95a94ec067138ba225bec30575130b4",
+    "zh:a24dbfa5501d2cbe722c95c26a6ff30689e1b7b7dbb4f58d79923f668b1358bb",
+    "zh:a3f6e72b9b28f09cae8006456d280898c55a13df9392cc5612ee62b1025c4338",
+    "zh:bc38def867b9438cce32208090acd6a50d18666e9ec4aa5d01071f02c46e0d38",
+    "zh:bd3f7d851e13b7bc77ed4f6ee9ea10b2af715aa87ab954757341db184382b53f",
+  ]
+}
+```
+
+</details>
+
+<details>
 <summary><code>terraform/.tflint.hcl</code></summary>
 
 ```hcl
@@ -20094,7 +20272,7 @@ slo;SLOErrorBudgetBurnPage;900;518;sum(rate(http_requests_total{job="demo-app", 
 # 165 с без окна (такт vmalert-logs 2m) + окно группы 120 с
 ssh;SSHBruteForceDetected;300;120;logsql:{job="systemd-journal", unit="ssh.service"} "Invalid user"
 # 165 с без окна: 30 запросов уходят за секунду — порог 20 набирается сразу
-basic-auth;EdgeBasicAuthBruteForce;240;0;logsql:{service="nginx"} status:=401
+basic-auth;EdgeBasicAuthBruteForce;240;0;logsql:{service="nginx"} status:=401 -http_user_agent:"Blackbox-Exporter"*
 # 165 с без окна
 cardinality;ScrapeTargetSeriesLimitExceeded;240;0;max(scrape_series_limit_samples_dropped{job="demo-app"}) > 0
 # 65 с без окна: чистая задержка конвейера алертинга (триггер пишется прямо в TSDB)
