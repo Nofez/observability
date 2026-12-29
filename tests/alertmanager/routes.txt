@@ -1,0 +1,26 @@
+# =============================================================================
+# tests/alertmanager/routes.txt — тесты маршрутизации Alertmanager
+# (amtool config routes test --verify.receivers). Запуск: make test.
+# Формат строки: <конфиг>;<ожидаемые получатели через запятую>;<метки алерта через пробел>
+# Пустые строки и строки с # игнорируются.
+# =============================================================================
+
+# --- режим telegram (configs/alertmanager/alertmanager.yml) ---
+alertmanager.yml;blackhole;alertname=Watchdog severity=none
+alertmanager.yml;blackhole;alertname=LogsWatchdog severity=none
+alertmanager.yml;telegram-warning;alertname=ChaosE2ETest severity=warning test_id=e2e-1700000000
+alertmanager.yml;telegram-critical;alertname=DemoAppDown severity=critical service=demo-app
+alertmanager.yml;telegram-critical;alertname=SLOErrorBudgetBurnPage severity=critical service=demo-app slo=demo-app-availability
+alertmanager.yml;telegram-warning;alertname=SLOErrorBudgetBurnTicket severity=warning service=demo-app slo=demo-app-latency
+alertmanager.yml;telegram-warning;alertname=HostHighCpuUsage severity=warning instance=obs-vm
+alertmanager.yml;telegram-warning;alertname=SSHBruteForceDetected severity=warning service=ssh ip=10.0.0.5
+alertmanager.yml;telegram-info;alertname=HostRebooted severity=info
+alertmanager.yml;telegram-warning;alertname=UnknownSeverity severity=page
+
+# --- офлайн-режим (configs/alertmanager/alertmanager.offline.yml) ---
+alertmanager.offline.yml;blackhole;alertname=Watchdog severity=none
+alertmanager.offline.yml;blackhole;alertname=LogsWatchdog severity=none
+alertmanager.offline.yml;mail-warning;alertname=ChaosE2ETest severity=warning test_id=e2e-1700000000
+alertmanager.offline.yml;mail-critical;alertname=PostgresDown severity=critical
+alertmanager.offline.yml;mail-warning;alertname=EdgeHttp5xxLogBurst severity=warning service=nginx
+alertmanager.offline.yml;mail-info;alertname=ProbeSlow severity=info

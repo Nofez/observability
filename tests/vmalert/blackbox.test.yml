@@ -1,0 +1,257 @@
+# =============================================================================
+# tests/vmalert/blackbox.test.yml — unit-тесты правил (vmalert-tool unittest, make test).
+# Ряды recording rules подаются напрямую: recording.yml здесь не подключён.
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/alerts-blackbox.yml
+
+evaluation_interval: 1m
+
+tests:
+
+  # probe_success=0 дольше for: 2m.
+  - name: эндпоинт за nginx недоступен -> EndpointDown critical
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-http", instance="https://grafana.lab.local/login", service="grafana"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-blackbox
+        alertname: EndpointDown
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-blackbox
+        alertname: EndpointDown
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-http
+              instance: https://grafana.lab.local/login
+              service: grafana
+              severity: critical
+            exp_annotations:
+              summary: 'Эндпоинт недоступен: https://grafana.lab.local/login'
+              description: 'HTTPS-проба через nginx не проходит 2 минуты (статус, TLS или таймаут).'
+              runbook: 'make verify; docker compose logs --tail=100 nginx grafana'
+              runbook_url: 'https://grafana.lab.test/runbooks/EndpointDown.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Метки instance и service — в summary.
+  - name: TCP-порт закрыт -> TcpPortUnreachable warning
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-tcp", instance="postgres:5432", service="postgres"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        groupname: obs-blackbox
+        alertname: TcpPortUnreachable
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: obs-blackbox
+        alertname: TcpPortUnreachable
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-tcp
+              instance: postgres:5432
+              service: postgres
+              severity: warning
+            exp_annotations:
+              summary: 'TCP-порт недоступен: postgres:5432 (postgres)'
+              description: 'Не удаётся установить TCP-соединение.'
+              runbook: 'sudo ufw status; docker compose ps postgres'
+              runbook_url: 'https://grafana.lab.test/runbooks/TcpPortUnreachable.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # 20 дней: меньше 30 (warning), больше 7 (critical); for: 10m.
+  - name: сертификат истекает через 20 дней -> TlsCertExpiringSoon warning, critical молчит
+    interval: 1m
+    input_series:
+      - series: 'instance:probe_ssl_cert_expiry:days{instance="https://grafana.lab.local", scope="internal"}'
+        values: "20x15"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-blackbox
+        alertname: TlsCertExpiringSoon
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-blackbox
+        alertname: TlsCertExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              instance: https://grafana.lab.local
+              scope: internal
+              severity: warning
+            exp_annotations:
+              summary: 'Сертификат https://grafana.lab.local истекает через 20 дн.'
+              description: 'Перевыпуск: make apply (Terraform перевыпустит сертификат за cert_early_renewal_days).'
+              runbook: 'make apply && make up; openssl s_client -connect grafana.<домен>:443 </dev/null | openssl x509 -noout -dates'
+              runbook_url: 'https://grafana.lab.test/runbooks/TlsCertExpiringSoon.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # scope="internal"; внешние цели — отдельный info-алерт InternetEgressDown.
+  - name: нет ICMP-ответа от внутренней цели -> IcmpUnreachable warning
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-icmp", instance="172.17.0.1", scope="internal", service="docker-gateway"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        groupname: obs-blackbox
+        alertname: IcmpUnreachable
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: obs-blackbox
+        alertname: IcmpUnreachable
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-icmp
+              instance: '172.17.0.1'
+              scope: internal
+              service: docker-gateway
+              severity: warning
+            exp_annotations:
+              summary: 'ICMP: нет ответа от 172.17.0.1'
+              description: 'Внутренняя ICMP-проба не проходит.'
+              runbook: 'ping -c3 172.17.0.1 (на VM); sudo ufw status'
+              runbook_url: 'https://grafana.lab.test/runbooks/IcmpUnreachable.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # for: 5m.
+  - name: встроенный DNS Docker не отвечает -> DnsProbeFailed warning
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dns", instance="127.0.0.11:53", scope="internal", service="docker-dns"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-blackbox
+        alertname: DnsProbeFailed
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-blackbox
+        alertname: DnsProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-dns
+              instance: '127.0.0.11:53'
+              scope: internal
+              service: docker-dns
+              severity: warning
+            exp_annotations:
+              summary: 'Встроенный DNS Docker не отвечает (127.0.0.11:53)'
+              description: 'Сервисы не смогут находить друг друга по именам.'
+              runbook: 'docker compose exec blackbox-exporter nslookup victoriametrics 127.0.0.11; sudo systemctl restart docker'
+              runbook_url: 'https://grafana.lab.test/runbooks/DnsProbeFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # for: 10m: внешняя сеть моргает — не повод будить.
+  - name: Telegram Bot API недоступен -> ExternalEndpointUnreachable warning
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-http-external", instance="https://api.telegram.org", scope="external", service="telegram-api"}'
+        values: "0x15"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-blackbox
+        alertname: ExternalEndpointUnreachable
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-blackbox
+        alertname: ExternalEndpointUnreachable
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-http-external
+              instance: https://api.telegram.org
+              scope: external
+              service: telegram-api
+              severity: warning
+            exp_annotations:
+              summary: 'Telegram Bot API недоступен из VM (https://api.telegram.org)'
+              description: 'Нет исходящего доступа через NAT/DNS — уведомления в Telegram не доставляются.'
+              runbook: 'docker compose exec alertmanager wget -qO- https://api.telegram.org; см. README Troubleshooting #9; офлайн-режим: alerting_mode=offline'
+              runbook_url: 'https://grafana.lab.test/runbooks/ExternalEndpointUnreachable.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # scope="external": выход в интернет; for: 10m — моргание сети не повод.
+  - name: нет ICMP до внешней цели -> InternetEgressDown info
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-icmp", instance="1.1.1.1", scope="external", service="internet"}'
+        values: "0x15"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-blackbox
+        alertname: InternetEgressDown
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-blackbox
+        alertname: InternetEgressDown
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-icmp
+              instance: '1.1.1.1'
+              scope: external
+              service: internet
+              severity: info
+            exp_annotations:
+              summary: 'Нет выхода в интернет из VM (ICMP до 1.1.1.1)'
+              description: 'Ожидаемо в полностью офлайн-режиме.'
+              runbook: 'ip route; проверьте NAT-адаптер VM'
+              runbook_url: 'https://grafana.lab.test/runbooks/InternetEgressDown.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # for: 10m.
+  - name: внешний DNS не резолвит -> ExternalDnsProbeFailed info
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-dns", instance="1.1.1.1:53", scope="external", service="external-dns"}'
+        values: "0x15"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-blackbox
+        alertname: ExternalDnsProbeFailed
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-blackbox
+        alertname: ExternalDnsProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-dns
+              instance: '1.1.1.1:53'
+              scope: external
+              service: external-dns
+              severity: info
+            exp_annotations:
+              summary: 'Внешний DNS (1.1.1.1:53) не резолвит api.telegram.org'
+              description: 'Без DNS не работает доставка в Telegram.'
+              runbook: 'resolvectl status; cat /etc/resolv.conf'
+              runbook_url: 'https://grafana.lab.test/runbooks/ExternalDnsProbeFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # avg_over_time за 5m = 2.5 > 1; for: 10m.
+  - name: проба отвечает 2.5 с -> ProbeSlow info
+    interval: 1m
+    input_series:
+      - series: 'probe_duration_seconds{job="blackbox-http", instance="https://grafana.lab.local/api/health", service="grafana"}'
+        values: "2.5x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-blackbox
+        alertname: ProbeSlow
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-blackbox
+        alertname: ProbeSlow
+        exp_alerts:
+          - exp_labels:
+              job: blackbox-http
+              instance: https://grafana.lab.local/api/health
+              service: grafana
+              severity: info
+            exp_annotations:
+              summary: 'Медленная проба https://grafana.lab.local/api/health: 2.5s'
+              description: 'Средняя длительность HTTPS-пробы выше 1 секунды.'
+              runbook: 'Проверьте задержки nginx/upstream в логах: {service="nginx"}'
+              runbook_url: 'https://grafana.lab.test/runbooks/ProbeSlow.md'
+              dashboard_uid: 'obs-lab-overview'

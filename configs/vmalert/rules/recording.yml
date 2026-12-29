@@ -1,0 +1,84 @@
+# =============================================================================
+# recording.yml — предвычисленные ряды для тяжёлых панелей и алертов.
+# Именование: level:metric:operations (конвенция Prometheus).
+# Проверка синтаксиса: make lint (vmalert -dryRun).
+# =============================================================================
+groups:
+  - name: obs-recording-host
+    interval: 30s
+    rules:
+      - record: instance:node_cpu_utilisation:ratio
+        expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{job="node", mode="idle"}[5m]))
+
+      - record: instance:node_memory_utilisation:ratio
+        expr: 1 - (node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"})
+
+      - record: instance:node_filesystem_avail:ratio
+        expr: |
+          node_filesystem_avail_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}
+            /
+          node_filesystem_size_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}
+
+  - name: obs-recording-containers
+    interval: 30s
+    rules:
+      - record: service:container_cpu_usage_cores:rate5m
+        expr: sum by (service) (rate(container_cpu_usage_seconds_total{job="cadvisor", service!=""}[5m]))
+
+      - record: service:container_memory_working_set:bytes
+        expr: sum by (service) (container_memory_working_set_bytes{job="cadvisor", service!=""})
+
+      - record: service:container_memory_limit:ratio
+        expr: |
+          sum by (service) (container_memory_working_set_bytes{job="cadvisor", service!=""})
+            /
+          sum by (service) (container_spec_memory_limit_bytes{job="cadvisor", service!=""} > 0)
+
+  - name: obs-recording-app
+    interval: 30s
+    rules:
+      - record: job:http_requests:rate5m
+        expr: sum by (job) (rate(http_requests_total{job="demo-app"}[5m]))
+
+      - record: job_route:http_requests:rate5m
+        expr: sum by (job, route, method) (rate(http_requests_total{job="demo-app"}[5m]))
+
+      - record: job:http_requests_5xx:ratio_rate5m
+        expr: |
+          sum by (job) (rate(http_requests_total{job="demo-app", status=~"5.."}[5m]))
+            /
+          sum by (job) (rate(http_requests_total{job="demo-app"}[5m]))
+
+      - record: job:http_request_duration_seconds:p50_5m
+        expr: histogram_quantile(0.50, sum by (job, le) (rate(http_request_duration_seconds_bucket{job="demo-app"}[5m])))
+
+      - record: job:http_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{job="demo-app"}[5m])))
+
+      - record: job:http_request_duration_seconds:p99_5m
+        expr: histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket{job="demo-app"}[5m])))
+
+  - name: obs-recording-postgres
+    interval: 30s
+    rules:
+      - record: datname:pg_cache_hit:ratio_rate5m
+        expr: |
+          sum by (datname) (rate(pg_stat_database_blks_hit{job="postgres"}[5m]))
+            /
+          (
+            sum by (datname) (rate(pg_stat_database_blks_hit{job="postgres"}[5m]))
+            +
+            sum by (datname) (rate(pg_stat_database_blks_read{job="postgres"}[5m]))
+          )
+
+      - record: instance:pg_connections_used:ratio
+        expr: |
+          sum by (instance) (pg_stat_database_numbackends{job="postgres"})
+            /
+          max by (instance) (pg_settings_max_connections{job="postgres"})
+
+  - name: obs-recording-probes
+    interval: 60s
+    rules:
+      - record: instance:probe_ssl_cert_expiry:days
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400

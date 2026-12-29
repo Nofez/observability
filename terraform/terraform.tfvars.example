@@ -1,0 +1,94 @@
+# =============================================================================
+# terraform.tfvars.example -> скопируйте в terraform.tfvars и поправьте.
+#   cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+# terraform.tfvars в .gitignore (содержит токен Telegram).
+# Значения ниже согласованы с cloud-init/, make.env.example и .env.example.
+# =============================================================================
+
+# --- Доступ к VM (IP менять здесь + cloud-init/network-config + make.env) ---
+vm_host              = "192.168.56.10"
+vm_ssh_port          = 22
+vm_user              = "ops"
+ssh_private_key_path = "~/.ssh/obs-lab_ed25519"
+ssh_use_agent        = false
+remote_dir           = "/opt/observability"
+
+# --- Минимальные ресурсы VM для проверки готовности ---
+host_min_cpus         = 2
+host_min_memory_mb    = 5500
+host_min_free_disk_gb = 20
+
+# --- Стенд и сеть ---
+stack_prefix           = "obs"
+lab_domain             = "lab.local"
+extra_san_dns_names    = []
+edge_bind_ip           = ""
+allowed_cidrs          = ["192.168.56.0/24"]
+docker_host_gateway_ip = "172.17.0.1"
+timezone               = "UTC"
+
+docker_networks = {
+  edge       = { subnet = "172.30.10.0/24", gateway = "172.30.10.1", internal = false }
+  monitoring = { subnet = "172.30.20.0/24", gateway = "172.30.20.1", internal = false }
+  app        = { subnet = "172.30.30.0/24", gateway = "172.30.30.1", internal = true }
+  dockerapi  = { subnet = "172.30.40.0/24", gateway = "172.30.40.1", internal = true }
+}
+
+docker_volumes = [
+  "vm_data",
+  "vl_data",
+  "vmagent_data",
+  "pg_data",
+  "grafana_data",
+  "alertmanager_data",
+  "alloy_data",
+  "minio_data",
+  "vt_data",
+]
+
+# --- Хранение ---
+vm_retention           = "30d"
+vl_retention           = "14d"
+vl_max_disk_usage      = "8GiB"
+vmagent_max_disk_usage = "1GB"
+vt_retention           = "7d"
+vt_max_disk_usage      = "4GiB"
+
+# --- Защита от взрыва кардинальности (vmagent): лимиты уникальных рядов ---
+vmagent_max_hourly_series       = 200000
+vmagent_max_daily_series        = 500000
+vmagent_series_limit_per_target = 20000
+
+# --- Трейсинг: доля сохраняемых трейсов demo-app (0..1) ---
+otel_traces_sample_ratio = 1
+
+# --- Алертинг: "telegram" или "offline" (Mailpit, без интернета) ---
+alerting_mode      = "telegram"
+alert_env          = "lab"
+telegram_bot_token = "CHANGE_ME_TELEGRAM_BOT_TOKEN"
+telegram_chat_id   = "-1001234567890"
+
+# --- Внешний dead man's switch (ADR-0012, README 10.2): по умолчанию выключен ---
+# URL — секрет: удобнее export TF_VAR_deadman_url=https://hc-ping.com/<uuid>. Строку ниже
+# раскомментируйте, только если пишете URL сюда: значение из tfvars ПЕРЕКРЫВАЕТ TF_VAR_*.
+# deadman_url = "https://hc-ping.com/00000000-0000-0000-0000-000000000000"
+
+# --- Сервисы ---
+grafana_admin_user   = "admin"
+basic_auth_user      = "obs-admin"
+nginx_rate_limit_rps = 20
+traffic_rps          = 5
+demo_app_version     = "1.0.0"
+enable_minio         = false
+minio_root_user      = "obs-minio"
+minio_bucket         = "obs-backups"
+enable_debug_ports   = false
+
+# --- Бэкапы ---
+backup_root           = "/var/backups/obs-lab"
+backup_retention_days = 7
+
+# --- PKI ---
+ca_validity_days          = 3650
+server_cert_validity_days = 365
+cert_early_renewal_days   = 30

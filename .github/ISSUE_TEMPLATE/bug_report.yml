@@ -1,0 +1,67 @@
+name: Баг
+description: Что-то не работает — проверка, скрипт, развёртывание, алерт
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Если дело касается секретов или доступа к служебным UI — не пишите
+        подробности здесь: заведите приватный advisory через вкладку Security
+        (порядок описан в файле SECURITY.md в корне репозитория).
+  - type: input
+    id: version
+    attributes:
+      label: Версия стенда
+      description: Из CHANGELOG.md или `git describe --tags`
+      placeholder: "v1.4.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: На каком шаге
+      options:
+        - make lint / make test (статические проверки)
+        - make bootstrap (первичная настройка VM)
+        - make apply (Terraform)
+        - make up / make sync (запуск стека)
+        - make verify (проверка работоспособности)
+        - chaos-сценарий или замер времени обнаружения
+        - алерт не сработал или сработал не так
+        - бэкап, восстановление, DR
+        - другое
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло и чего вы ждали
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Вывод команды
+      description: Целиком, не скриншотом. Пароли и токены замените на XXX.
+      render: text
+  - type: textarea
+    id: env
+    attributes:
+      label: Окружение
+      description: ОС хоста, гипервизор, ресурсы VM, версии Docker и Terraform
+      placeholder: |
+        Хост: Windows 11 + WSL2 (Ubuntu 24.04)
+        Гипервизор: VirtualBox 7.1, VM 4 vCPU / 8 ГБ / 60 ГБ
+        VM: Ubuntu Server 24.04, Docker 29.x, Compose v2.x
+        Terraform 1.12.2
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Перед отправкой
+      options:
+        - label: Прогнал `make doctor` и приложил вывод, если проблема на этапе развёртывания
+        - label: Посмотрел runbook алерта в `docs/runbooks/`, если дело в алерте
+        - label: Проверил, нет ли этого режима отказа в `docs/blind-spots.md` как известного

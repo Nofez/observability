@@ -1,0 +1,49 @@
+{{/*
+  configs/alertmanager/templates/telegram.tmpl — сообщения Telegram (parse_mode: HTML).
+  Все пользовательские значения экранируются через html.
+  Ссылка на Grafana выводится из ExternalURL Alertmanager: alerts.<домен> -> grafana.<домен>.
+  Лимит Telegram — 4096 символов: в сообщение попадают первые 10 алертов группы,
+  остальные видны в Alertmanager (Alertmanager обрезает длинный текст сам, но обрезка
+  посреди HTML-тега ломает разметку — поэтому ограничиваем заранее).
+*/}}
+
+{{ define "telegram.obs.severity_icon" -}}
+{{- if eq . "critical" }}🟥{{ else if eq . "warning" }}🟧{{ else if eq . "info" }}🟦{{ else }}⬜{{ end -}}
+{{- end }}
+
+{{ define "telegram.obs.message" -}}
+{{- $grafana := reReplaceAll "://alerts\\." "://grafana." .ExternalURL -}}
+{{ if eq .Status "firing" }}🔥 <b>FIRING</b>{{ else }}✅ <b>RESOLVED</b>{{ end }} · <b>{{ .CommonLabels.alertname | html }}</b> ({{ len .Alerts }})
+{{- with .CommonLabels.severity }}
+Severity: {{ template "telegram.obs.severity_icon" . }} <code>{{ . | html }}</code>{{ end }}
+{{- with .CommonLabels.env }} · env: <code>{{ . | html }}</code>{{ end }}
+{{- with .CommonLabels.slo }} · SLO: <code>{{ . | html }}</code>{{ end }}
+{{ range $i, $alert := .Alerts }}{{ if lt $i 10 }}
+━━━━━━━━━━━━
+{{ if eq $alert.Status "firing" }}🔥{{ else }}✅{{ end }} <b>{{ $alert.Annotations.summary | html }}</b>
+{{- with $alert.Annotations.description }}
+{{ . | html }}{{ end }}
+{{- with $alert.Labels.instance }}
+• instance: <code>{{ . | html }}</code>{{ end }}
+{{- with $alert.Labels.service }}
+• service: <code>{{ . | html }}</code>{{ end }}
+{{- with $alert.Labels.test_id }}
+• test_id: <code>{{ . | html }}</code>{{ end }}
+• since: {{ $alert.StartsAt.Format "2006-01-02 15:04:05 MST" }}
+{{- if eq $alert.Status "resolved" }}
+• resolved: {{ $alert.EndsAt.Format "2006-01-02 15:04:05 MST" }}{{ end }}
+{{- with $alert.Annotations.runbook }}
+🛠 {{ . | html }}{{ end }}
+{{- with $alert.Annotations.runbook_url }}
+📘 <a href="{{ . | html }}">Runbook</a>{{ end }}
+{{- if $alert.Annotations.dashboard_uid }}
+📊 <a href="{{ $grafana }}/d/{{ $alert.Annotations.dashboard_uid | urlquery }}">Dashboard</a>{{ end }}
+🔎 <a href="{{ $alert.GeneratorURL | html }}">Source</a>
+{{- end }}{{ end }}
+{{- if gt (len .Alerts) 10 }}
+
+… показаны 10 из {{ len .Alerts }} алертов группы — полный список в Alertmanager.
+{{- end }}
+
+🔕 <a href="{{ .ExternalURL }}/#/silences/new?filter=%7Balertname%3D%22{{ .CommonLabels.alertname | urlquery }}%22%7D">Silence</a>
+{{- end }}

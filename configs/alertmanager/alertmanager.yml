@@ -1,0 +1,134 @@
+# =============================================================================
+# alertmanager.yml — режим telegram (ALERTMANAGER_CONFIG=alertmanager.yml).
+# Токен и chat_id читаются из Docker secrets (bot_token_file / chat_id_file,
+# Alertmanager >= 0.31). Работает через обычный исходящий NAT VM:
+# белый IP и проброс портов НЕ нужны (Alertmanager сам ходит в api.telegram.org).
+# Проверка: make lint (amtool check-config).
+# =============================================================================
+global:
+  resolve_timeout: 5m
+  telegram_api_url: "https://api.telegram.org"
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: telegram-warning
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Heartbeat-алерты никуда не шлём (alerts-selfmon.yml, rules-logs/logs-alerts.yml).
+    - receiver: blackhole
+      matchers:
+        - alertname=~"Watchdog|LogsWatchdog"
+
+    # Сквозной тест доставки: быстрые тайминги, чтобы resolved пришёл за ~30 с.
+    - receiver: telegram-warning
+      matchers:
+        - alertname="ChaosE2ETest"
+      group_by: ["alertname", "test_id"]
+      group_wait: 5s
+      group_interval: 15s
+      repeat_interval: 1h
+
+    - receiver: telegram-critical
+      matchers:
+        - severity="critical"
+      group_wait: 10s
+      group_interval: 2m
+      repeat_interval: 1h
+
+    - receiver: telegram-warning
+      matchers:
+        - severity="warning"
+
+    # info не будит ночью и в выходные (mute_time_intervals): алерты копятся
+    # и уходят после окончания тихих часов, если всё ещё активны.
+    - receiver: telegram-info
+      matchers:
+        - severity="info"
+      group_interval: 15m
+      repeat_interval: 24h
+      mute_time_intervals:
+        - quiet-hours
+
+# Тихие часы по локальному времени контейнера Alertmanager (переменная TZ из .env;
+# если в образе нет данных о зоне TZ, Go использует UTC — см. README, Troubleshooting).
+time_intervals:
+  - name: quiet-hours
+    time_intervals:
+      - times:
+          - start_time: "22:00"
+            end_time: "24:00"
+          - start_time: "00:00"
+            end_time: "08:00"
+        location: Local
+      - weekdays: ["saturday", "sunday"]
+        location: Local
+
+inhibit_rules:
+  # critical подавляет warning/info с тем же именем алерта и объектом.
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity=~"warning|info"
+    equal: ["alertname", "instance", "service", "mountpoint"]
+
+  # Приложение лежит целиком -> симптомы (5xx, latency, пробы, БД из приложения) не шлём.
+  - source_matchers:
+      - alertname="DemoAppDown"
+    target_matchers:
+      - service="demo-app"
+      - alertname!="DemoAppDown"
+
+  # БД недоступна -> ошибки приложения являются следствием.
+  - source_matchers:
+      - alertname="PostgresDown"
+    target_matchers:
+      - alertname=~"DemoAppDbUnhealthy|DemoAppHigh5xxRate|DemoAppHighLatencyP95|PostgresTooManyConnections|PostgresLowCacheHitRatio"
+
+  # Нет метрик хоста -> остальные Host*-алерты недостоверны.
+  - source_matchers:
+      - alertname="HostExporterDown"
+    target_matchers:
+      - alertname=~"Host.+"
+      - alertname!="HostExporterDown"
+
+  # Нет выхода в интернет -> недоступность Telegram/DNS — следствие.
+  - source_matchers:
+      - alertname="InternetEgressDown"
+    target_matchers:
+      - alertname=~"ExternalEndpointUnreachable|ExternalDnsProbeFailed"
+
+receivers:
+  - name: blackhole
+
+  - name: telegram-critical
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_chat_id
+        parse_mode: HTML
+        message: '{{ template "telegram.obs.message" . }}'
+        send_resolved: true
+        disable_notifications: false
+
+  - name: telegram-warning
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_chat_id
+        parse_mode: HTML
+        message: '{{ template "telegram.obs.message" . }}'
+        send_resolved: true
+        disable_notifications: false
+
+  # info — без звука (disable_notifications).
+  - name: telegram-info
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_chat_id
+        parse_mode: HTML
+        message: '{{ template "telegram.obs.message" . }}'
+        send_resolved: true
+        disable_notifications: true

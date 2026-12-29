@@ -1,0 +1,58 @@
+# =============================================================================
+# .pre-commit-config.yaml — быстрые проверки перед коммитом.
+#   pip install pre-commit && pre-commit install      (один раз, [HOST])
+#   pre-commit run --all-files                         (вручную по всему репозиторию)
+# Тяжёлые проверки (compose, vmalert, alloy, nginx, тесты правил, trivy) —
+# make lint / make test и GitLab CI. Версии хуков обновляет Renovate (renovate.json).
+# =============================================================================
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # docs/LISTINGS.md — листинги байт-в-байт, README.md — генерируемые таблицы:
+      # их правит только readme-sync.sh.
+      - id: trailing-whitespace
+        exclude: ^(README\.md|docs/LISTINGS\.md)$
+      - id: end-of-file-fixer
+        exclude: ^(README\.md|docs/LISTINGS\.md)$
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1536"]
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: ["-S", "warning", "-x"]
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.37.1
+    hooks:
+      - id: yamllint
+        args: ["-c", ".yamllint.yml"]
+        exclude: ^cloud-init/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: terraform-fmt
+        name: terraform fmt -check
+        entry: terraform -chdir=terraform fmt -check -recursive
+        language: system
+        files: ^terraform/
+        pass_filenames: false
+      - id: readme-sync
+        name: README.md синхронизирован с файлами
+        entry: ./scripts/readme-sync.sh --check
+        language: system
+        pass_filenames: false
+        always_run: true

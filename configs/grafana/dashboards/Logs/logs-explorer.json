@@ -1,0 +1,157 @@
+{
+  "uid": "obs-logs-explorer",
+  "title": "Logs Explorer (VictoriaLogs)",
+  "description": "Поиск логов по сервису/уровню, сквозная корреляция по request_id (nginx -> demo-app) и trace_id (логи <-> трейсы), метрики из логов.",
+  "tags": ["obs-lab", "logs", "victorialogs", "correlation", "traces"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": { "from": "now-1h", "to": "now" },
+  "links": [
+    { "title": "Demo App — RED", "type": "link", "url": "/d/obs-demo-red", "icon": "dashboard" },
+    { "title": "Lab Overview", "type": "link", "url": "/d/obs-lab-overview", "icon": "dashboard" },
+    { "title": "Explore: трейсы (VictoriaTraces)", "type": "link", "url": "/explore?schemaVersion=1&orgId=1&panes=%7B%22a%22:%7B%22datasource%22:%22victoriatraces%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22queryType%22:%22search%22,%22service%22:%22demo-app%22%7D%5D,%22range%22:%7B%22from%22:%22now-1h%22,%22to%22:%22now%22%7D%7D%7D", "icon": "external link" }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "custom",
+        "query": "demo-app,nginx,traffic-gen,postgres,postgres-exporter,victoriametrics,vmagent,vmalert,vmalert-logs,alertmanager,victorialogs,victoriatraces,grafana,alloy,blackbox-exporter,cadvisor,node-exporter,docker-socket-proxy,mailpit,minio",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": ["demo-app", "nginx"], "value": ["demo-app", "nginx"] }
+      },
+      {
+        "name": "level",
+        "label": "Level (detected_level)",
+        "type": "custom",
+        "query": "fatal,error,warn,info,debug,unknown",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": ["All"], "value": ["$__all"] }
+      },
+      {
+        "name": "search",
+        "label": "LogsQL filter",
+        "type": "textbox",
+        "query": "*",
+        "current": { "text": "*", "value": "*" }
+      },
+      {
+        "name": "request_id",
+        "label": "request_id",
+        "type": "textbox",
+        "query": "paste-request-id-here",
+        "current": { "text": "paste-request-id-here", "value": "paste-request-id-here" }
+      },
+      {
+        "name": "trace_id",
+        "label": "trace_id",
+        "type": "textbox",
+        "query": "paste-trace-id-here",
+        "current": { "text": "paste-trace-id-here", "value": "paste-trace-id-here" }
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "text", "title": "Как искать",
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+      "options": { "mode": "markdown", "content": "**Корреляция по request_id**: возьмите `X-Request-ID` из ответа (`curl -i`), из поля `request_id` лога ошибки или из `scripts/chaos-test.sh correlation` и вставьте в переменную **request_id** — панель покажет все записи nginx и demo-app по этому запросу.\n\n**Трейсы**: у записей demo-app есть поле `trace_id` с кнопкой «Открыть трейс» (VictoriaTraces); из спана — кнопка Logs. Переменная **trace_id** показывает все логи одного трейса.\n\n**LogsQL filter**: `*` — всё; `status:>=500`; `\"database error\"`; `route:=\"/api/items\"`." }
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Log pipeline throughput",
+      "gridPos": { "h": 5, "w": 16, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        { "refId": "A", "legendFormat": "VictoriaLogs ingested rows/s", "expr": "sum(rate(vl_rows_ingested_total{job=\"victorialogs\"}[$__rate_interval]))" },
+        { "refId": "B", "legendFormat": "Alloy sent entries/s", "expr": "sum(rate(loki_write_sent_entries_total{job=\"alloy\"}[$__rate_interval]))" },
+        { "refId": "C", "legendFormat": "Alloy dropped entries/s", "expr": "sum(rate(loki_write_dropped_entries_total{job=\"alloy\"}[$__rate_interval]))" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 3, "type": "logs", "title": "Logs: $service / $level",
+      "gridPos": { "h": 14, "w": 24, "x": 0, "y": 5 },
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "targets": [ { "refId": "A", "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+        "expr": "{service=~\"${service:regex}\", detected_level=~\"${level:regex}\"} $search" } ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true, "dedupStrategy": "none", "prettifyLogMessage": false, "showLabels": false, "showCommonLabels": false }
+    },
+    {
+      "id": 4, "type": "logs", "title": "Correlation: all records with request_id = $request_id",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 19 },
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "targets": [ { "refId": "A", "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+        "expr": "request_id:=\"$request_id\"" } ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Ascending", "enableLogDetails": true, "dedupStrategy": "none", "prettifyLogMessage": false, "showLabels": true, "showCommonLabels": false }
+    },
+    {
+      "id": 6, "type": "logs", "title": "Correlation: all records with trace_id = $trace_id",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 29 },
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "targets": [ { "refId": "A", "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+        "expr": "trace_id:=\"$trace_id\"" } ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Ascending", "enableLogDetails": true, "dedupStrategy": "none", "prettifyLogMessage": false, "showLabels": true, "showCommonLabels": false }
+    },
+    {
+      "id": 5, "type": "logs", "title": "VM journald: ssh / sudo / docker / chrony (аналог auth.log + syslog)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 37 },
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "targets": [ { "refId": "A", "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+        "expr": "{job=\"systemd-journal\", syslog_identifier=~\"sshd.*|sudo|systemd-logind|dockerd|chronyd|fail2ban.*|obs-backup\"}" } ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true, "dedupStrategy": "none", "prettifyLogMessage": false, "showLabels": true, "showCommonLabels": false }
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Метрики из логов: записи в минуту по уровню (vmalert-logs)",
+      "description": "Recording-правило logs:entries_by_level:count1m (configs/vmalert/rules-logs) — LogsQL stats -> ряд в VictoriaMetrics.",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 47 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{detected_level}}", "expr": "sum by (detected_level) (logs:entries_by_level:count1m)" } ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0,
+        "custom": { "drawStyle": "bars", "fillOpacity": 60, "lineWidth": 1, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "Метрики из логов: ответы nginx в минуту по статусу",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 47 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{status}}", "expr": "sum by (status) (logs:edge_requests_by_status:count1m)" } ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0,
+        "custom": { "drawStyle": "bars", "fillOpacity": 60, "lineWidth": 1, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "Метрики из логов: неудачные входы SSH в минуту",
+      "description": "Алерт SSHBruteForceDetected срабатывает от 10 попыток с одного IP за 2 минуты (make chaos-ssh).",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 47 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "failures", "expr": "sum(logs:ssh_auth_failures:count1m)" } ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "color": { "mode": "fixed", "fixedColor": "red" },
+        "custom": { "drawStyle": "bars", "fillOpacity": 60, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    }
+  ]
+}

@@ -1,0 +1,254 @@
+# =============================================================================
+# slo-demo-app.yml — SLO демо-приложения: SLI (recording), error budget и
+# multi-window multi-burn-rate алерты (Google SRE Workbook, глава "Alerting on SLOs").
+#
+# Объект SLO — "Items API" (route =~ /api/items.*): пользовательский CRUD.
+# Синтетические /api/error, /api/slow, /api/cpu и служебные /health, /metrics
+# в SLI не входят — их поведение задаётся генератором трафика намеренно.
+#
+#   SLO demo-app-availability: 99.5% запросов без 5xx за 30 дней (бюджет 0.5%)
+#   SLO demo-app-latency:      99%   запросов быстрее 250 мс за 30 дней (бюджет 1%)
+#                              (le="0.25" — граница бакета гистограммы в app/main.py)
+#
+# Именование: slo:sli_error:ratio_rate<окно>{slo="..."} — доля "плохих" событий.
+# Burn rate = доля ошибок / (1 - objective). Burn rate 1 = бюджет тратится ровно
+# за 30 дней; 14.4 = 2% бюджета за час; 6 = 5% за 6 часов; 3 = 10% за сутки.
+#
+#   Алерт                       окна (длинное & короткое)   порог burn rate   severity
+#   SLOErrorBudgetBurnPage      1h & 5m  или  6h & 30m       14.4  /  6        critical
+#   SLOErrorBudgetBurnTicket    1d & 2h  или  3d & 6h        3     /  1        warning
+#
+# Короткое окно нужно, чтобы алерт быстро гас после устранения проблемы.
+# Тесты правил: tests/vmalert/slo.test.yml (make test).
+# =============================================================================
+groups:
+  # ------------------------------ доступность -------------------------------
+  - name: obs-slo-availability-sli
+    interval: 30s
+    rules:
+      - record: slo:sli_error:ratio_rate5m
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[5m])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[5m]))
+        labels:
+          slo: demo-app-availability
+      - record: slo:sli_error:ratio_rate30m
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[30m])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[30m]))
+        labels:
+          slo: demo-app-availability
+      - record: slo:sli_error:ratio_rate1h
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[1h])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[1h]))
+        labels:
+          slo: demo-app-availability
+      - record: slo:sli_error:ratio_rate2h
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[2h])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[2h]))
+        labels:
+          slo: demo-app-availability
+      - record: slo:sli_error:ratio_rate6h
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[6h])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[6h]))
+        labels:
+          slo: demo-app-availability
+
+  - name: obs-slo-availability-sli-long
+    interval: 5m
+    rules:
+      - record: slo:sli_error:ratio_rate1d
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[1d])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[1d]))
+        labels:
+          slo: demo-app-availability
+      - record: slo:sli_error:ratio_rate3d
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[3d])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[3d]))
+        labels:
+          slo: demo-app-availability
+      - record: slo:sli_error:ratio_rate30d
+        expr: |
+          (sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[30d])) or vector(0))
+            /
+          sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*"}[30d]))
+        labels:
+          slo: demo-app-availability
+
+  # ------------------------------ задержка ----------------------------------
+  # Доля "медленных" = 1 - (запросы с le="0.25") / (все запросы).
+  - name: obs-slo-latency-sli
+    interval: 30s
+    rules:
+      - record: slo:sli_error:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[5m]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[5m]))
+          )
+        labels:
+          slo: demo-app-latency
+      - record: slo:sli_error:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[30m]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[30m]))
+          )
+        labels:
+          slo: demo-app-latency
+      - record: slo:sli_error:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[1h]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[1h]))
+          )
+        labels:
+          slo: demo-app-latency
+      - record: slo:sli_error:ratio_rate2h
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[2h]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[2h]))
+          )
+        labels:
+          slo: demo-app-latency
+      - record: slo:sli_error:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[6h]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[6h]))
+          )
+        labels:
+          slo: demo-app-latency
+
+  - name: obs-slo-latency-sli-long
+    interval: 5m
+    rules:
+      - record: slo:sli_error:ratio_rate1d
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[1d]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[1d]))
+          )
+        labels:
+          slo: demo-app-latency
+      - record: slo:sli_error:ratio_rate3d
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[3d]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[3d]))
+          )
+        labels:
+          slo: demo-app-latency
+      - record: slo:sli_error:ratio_rate30d
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="demo-app", route=~"/api/items.*", le="0.25"}[30d]))
+              /
+            sum(rate(http_request_duration_seconds_count{job="demo-app", route=~"/api/items.*"}[30d]))
+          )
+        labels:
+          slo: demo-app-latency
+
+  # ------------------------- цели, бюджет, burn rate ------------------------
+  - name: obs-slo-budget
+    interval: 1m
+    rules:
+      - record: slo:objective:ratio
+        expr: vector(0.995)
+        labels:
+          slo: demo-app-availability
+      - record: slo:objective:ratio
+        expr: vector(0.99)
+        labels:
+          slo: demo-app-latency
+
+      # Остаток бюджета на 30 дней: 1 = не тронут, 0 = исчерпан, < 0 = SLO нарушен.
+      # Пока данных меньше 30 дней, окно содержит всё доступное время (молодой стенд
+      # после chaos-тестов может показать отрицательный остаток — это честная математика).
+      - record: slo:error_budget_remaining:ratio
+        expr: |
+          1 - (
+            slo:sli_error:ratio_rate30d
+              / on (slo)
+            (1 - slo:objective:ratio)
+          )
+
+      - record: slo:burn_rate:ratio_rate1h
+        expr: slo:sli_error:ratio_rate1h / on (slo) (1 - slo:objective:ratio)
+      - record: slo:burn_rate:ratio_rate6h
+        expr: slo:sli_error:ratio_rate6h / on (slo) (1 - slo:objective:ratio)
+      - record: slo:burn_rate:ratio_rate3d
+        expr: slo:sli_error:ratio_rate3d / on (slo) (1 - slo:objective:ratio)
+
+  # ------------------------------ алерты ------------------------------------
+  # Значение алерта — доля "плохих" событий в длинном окне сработавшей пары.
+  - name: obs-slo-alerts
+    interval: 30s
+    rules:
+      - alert: SLOErrorBudgetBurnPage
+        expr: |
+          (
+            slo:sli_error:ratio_rate1h > on (slo) (14.4 * (1 - slo:objective:ratio))
+              and
+            slo:sli_error:ratio_rate5m > on (slo) (14.4 * (1 - slo:objective:ratio))
+          )
+          or
+          (
+            slo:sli_error:ratio_rate6h > on (slo) (6 * (1 - slo:objective:ratio))
+              and
+            slo:sli_error:ratio_rate30m > on (slo) (6 * (1 - slo:objective:ratio))
+          )
+        for: 2m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "SLO {{ $labels.slo }}: быстрое сжигание error budget"
+          description: "Доля плохих событий {{ $value | humanizePercentage }}: при таком темпе бюджет на 30 дней закончится за часы-дни."
+          runbook: "Дашборд Demo App SLO; затем Demo App RED и Logs Explorer: {service=\"demo-app\"} detected_level:=error"
+          runbook_url: "{{ $externalURL }}/runbooks/SLOErrorBudgetBurnPage.md"
+          dashboard_uid: obs-demo-slo
+
+      - alert: SLOErrorBudgetBurnTicket
+        expr: |
+          (
+            slo:sli_error:ratio_rate1d > on (slo) (3 * (1 - slo:objective:ratio))
+              and
+            slo:sli_error:ratio_rate2h > on (slo) (3 * (1 - slo:objective:ratio))
+          )
+          or
+          (
+            slo:sli_error:ratio_rate3d > on (slo) (1 * (1 - slo:objective:ratio))
+              and
+            slo:sli_error:ratio_rate6h > on (slo) (1 * (1 - slo:objective:ratio))
+          )
+        for: 15m
+        labels:
+          severity: warning
+          service: demo-app
+        annotations:
+          summary: "SLO {{ $labels.slo }}: медленное сжигание error budget"
+          description: "Доля плохих событий {{ $value | humanizePercentage }} выше допустимой: бюджет будет исчерпан раньше конца 30-дневного окна."
+          runbook: "Не срочно: заведите задачу, найдите источник ошибок/задержек на дашборде Demo App SLO"
+          runbook_url: "{{ $externalURL }}/runbooks/SLOErrorBudgetBurnTicket.md"
+          dashboard_uid: obs-demo-slo

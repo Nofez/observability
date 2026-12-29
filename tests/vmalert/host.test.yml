@@ -1,0 +1,484 @@
+# =============================================================================
+# tests/vmalert/host.test.yml — unit-тесты правил хоста и бэкапов.
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/recording.yml
+  - ../../configs/vmalert/rules/alerts-host.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Свободно 10 из 100 байт = 10%: warning (< 15%) горит, critical (< 5%) — нет.
+  # Только записываемая ФС: node_filesystem_readonly == 0.
+  - name: свободно 10% на / -> HostDiskSpaceLow warning
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node", instance="obs-vm", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "10x20"
+      - series: 'node_filesystem_size_bytes{job="node", instance="obs-vm", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "100x20"
+      - series: 'node_filesystem_readonly{job="node", instance="obs-vm", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "0x20"
+    metricsql_expr_test:
+      - expr: instance:node_filesystem_avail:ratio
+        eval_time: 15m
+        exp_samples:
+          - labels: 'instance:node_filesystem_avail:ratio{job="node", instance="obs-vm", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+            value: 0.1
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: obs-host
+        alertname: HostDiskSpaceLow
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: obs-vm
+              device: /dev/sda1
+              fstype: ext4
+              mountpoint: /
+              severity: warning
+            exp_annotations:
+              summary: 'Мало места на /: свободно 10%'
+              description: 'Свободно меньше 15% на /dev/sda1 (/).'
+              runbook: 'df -h; sudo du -xh --max-depth=1 /var/lib/docker | sort -h; docker system df'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostDiskSpaceLow.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Тот же раздел, но смонтирован только для чтения: алерт не нужен.
+  - name: read-only ФС не алертит
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node", instance="obs-vm", device="/dev/sr0", fstype="iso9660", mountpoint="/media/cdrom"}'
+        values: "0x20"
+      - series: 'node_filesystem_size_bytes{job="node", instance="obs-vm", device="/dev/sr0", fstype="iso9660", mountpoint="/media/cdrom"}'
+        values: "100x20"
+      - series: 'node_filesystem_readonly{job="node", instance="obs-vm", device="/dev/sr0", fstype="iso9660", mountpoint="/media/cdrom"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: obs-host
+        alertname: HostDiskSpaceLow
+        exp_alerts: []
+
+  # scripts/backup-verify.sh записал статус 0 -> BackupVerifyFailed (for: 1m).
+  - name: проверка бэкапа не прошла -> BackupVerifyFailed
+    interval: 1m
+    input_series:
+      - series: 'obs_backup_verify_last_status{job="node", instance="obs-vm"}'
+        values: "1x2 0x10"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-backup
+        alertname: BackupVerifyFailed
+        exp_alerts: []
+      - eval_time: 8m
+        groupname: obs-backup
+        alertname: BackupVerifyFailed
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: obs-vm
+              severity: warning
+            exp_annotations:
+              summary: 'Проверка бэкапа восстановлением не прошла'
+              description: 'scripts/backup-verify.sh записал obs_backup_verify_last_status=0: бэкап есть, но восстановить его не получится.'
+              runbook: 'make backup-verify; journalctl -u obs-backup.service -n 200'
+              runbook_url: 'https://grafana.lab.test/runbooks/BackupVerifyFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # up=0 с 2-й минуты, for: 2m: pending в 3m, firing с 4m.
+  - name: node_exporter не отвечает -> HostExporterDown critical
+    interval: 1m
+    input_series:
+      - series: 'up{job="node", instance="host.docker.internal:9100"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-host
+        alertname: HostExporterDown
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-host
+        alertname: HostExporterDown
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: critical
+            exp_annotations:
+              summary: 'node_exporter недоступен (host.docker.internal:9100)'
+              description: 'vmagent не может собрать метрики хоста 2 минуты. Метрики VM не обновляются.'
+              runbook: 'docker compose ps node-exporter; sudo ufw status | grep 9100; curl -s http://172.17.0.1:9100/metrics | head'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostExporterDown.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Ряд recording rule подаётся напрямую (сырых node_cpu_seconds_total в тесте нет).
+  - name: CPU 95 % -> HostHighCpuUsage warning
+    interval: 1m
+    input_series:
+      - series: 'instance:node_cpu_utilisation:ratio{instance="host.docker.internal:9100"}'
+        values: "0.95x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-host
+        alertname: HostHighCpuUsage
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-host
+        alertname: HostHighCpuUsage
+        exp_alerts:
+          - exp_labels:
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Высокая загрузка CPU: 95%'
+              description: 'Загрузка CPU host.docker.internal:9100 выше 85% более 5 минут.'
+              runbook: 'top -o %CPU; docker stats --no-stream; проверьте chaos-test cpu'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostHighCpuUsage.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Два правила с одним именем: сработать должно только warning.
+  - name: память 95 % -> HostMemoryHigh warning, critical (97 %) молчит
+    interval: 1m
+    input_series:
+      - series: 'instance:node_memory_utilisation:ratio{instance="host.docker.internal:9100"}'
+        values: "0.95x10"
+    alert_rule_test:
+      - eval_time: 7m
+        groupname: obs-host
+        alertname: HostMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Память VM занята на 95%'
+              description: 'Доступной памяти меньше 10% более 5 минут.'
+              runbook: 'free -h; docker stats --no-stream'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostMemoryHigh.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Счётчик node_vmstat_oom_kill вырос на 1: increase за 10m > 0, for: 0m.
+  - name: OOM kill в ядре -> HostOomKillDetected warning
+    interval: 1m
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="node", instance="host.docker.internal:9100"}'
+        values: "0x3 1x6"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-host
+        alertname: HostOomKillDetected
+        exp_alerts: []
+      - eval_time: 5m
+        groupname: obs-host
+        alertname: HostOomKillDetected
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Обнаружен OOM kill на host.docker.internal:9100'
+              description: 'Ядро завершило процесс(ы) из-за нехватки памяти за последние 10 минут.'
+              runbook: 'dmesg -T | grep -i ''killed process''; docker ps -a --filter status=exited'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostOomKillDetected.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Метка name из node_exporter попадает в summary.
+  - name: systemd unit failed -> HostSystemdUnitFailed warning
+    interval: 1m
+    input_series:
+      - series: 'node_systemd_unit_state{job="node", instance="host.docker.internal:9100", name="obs-backup.service", state="failed"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-host
+        alertname: HostSystemdUnitFailed
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-host
+        alertname: HostSystemdUnitFailed
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              name: obs-backup.service
+              state: failed
+              severity: warning
+            exp_annotations:
+              summary: 'systemd unit obs-backup.service в состоянии failed'
+              description: 'Юнит obs-backup.service завершился с ошибкой.'
+              runbook: 'systemctl status obs-backup.service; journalctl -u obs-backup.service -n 100'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostSystemdUnitFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # backup.sh записал obs_backup_last_status=0 (textfile).
+  - name: бэкап завершился с ошибкой -> BackupFailed warning
+    interval: 1m
+    input_series:
+      - series: 'obs_backup_last_status{job="node", instance="host.docker.internal:9100"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-backup
+        alertname: BackupFailed
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-backup
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Последний бэкап стенда завершился с ошибкой'
+              description: 'scripts/backup.sh записал obs_backup_last_status=0.'
+              runbook: 'journalctl -u obs-backup.service -n 200; make backup'
+              runbook_url: 'https://grafana.lab.test/runbooks/BackupFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Свободно 5 % inodes при свободном месте; ФС не read-only (иначе and отсечёт).
+  - name: кончаются inodes на / -> HostInodesLow warning
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_files_free{job="node", instance="host.docker.internal:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "50000x10"
+      - series: 'node_filesystem_files{job="node", instance="host.docker.internal:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "1000000x10"
+      - series: 'node_filesystem_readonly{job="node", instance="host.docker.internal:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-host
+        alertname: HostInodesLow
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-host
+        alertname: HostInodesLow
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              device: /dev/sda1
+              fstype: ext4
+              mountpoint: /
+              severity: warning
+            exp_annotations:
+              summary: 'Кончаются inodes на /: свободно 5%'
+              description: 'Место на диске есть, но новые файлы скоро перестанут создаваться: inodes заняты мелкими файлами.'
+              runbook: 'df -i; каталог с множеством мелких файлов — в runbook'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostInodesLow.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # node_filesystem_readonly{mountpoint="/"} = 1 дольше for: 1m.
+  - name: корневая ФС стала read-only -> HostRootFilesystemReadOnly critical
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_readonly{job="node", instance="host.docker.internal:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: "0x2 1x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-host
+        alertname: HostRootFilesystemReadOnly
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-host
+        alertname: HostRootFilesystemReadOnly
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              device: /dev/sda1
+              fstype: ext4
+              mountpoint: /
+              severity: critical
+            exp_annotations:
+              summary: 'Корневая ФС host.docker.internal:9100 стала read-only'
+              description: 'Ядро перемонтировало / только для чтения (обычно после ошибок ввода-вывода): контейнеры и PostgreSQL не могут писать.'
+              runbook: 'dmesg | grep -iE ''remount|I/O error|EXT4-fs error''; journalctl -k -p err -b'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostRootFilesystemReadOnly.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # node_load5 / число vCPU (по idle-рядам) = 5 > 2; for: 10m.
+  - name: load5 = 10 на 2 vCPU -> HostHighLoad warning
+    interval: 1m
+    input_series:
+      - series: 'node_load5{job="node", instance="host.docker.internal:9100"}'
+        values: "10x20"
+      - series: 'node_cpu_seconds_total{job="node", instance="host.docker.internal:9100", cpu="0", mode="idle"}'
+        values: "0+30x20"
+      - series: 'node_cpu_seconds_total{job="node", instance="host.docker.internal:9100", cpu="1", mode="idle"}'
+        values: "0+30x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-host
+        alertname: HostHighLoad
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-host
+        alertname: HostHighLoad
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Load average 5m в 5.0 раза выше числа vCPU'
+              description: 'Длительная очередь на CPU/IO на host.docker.internal:9100.'
+              runbook: 'uptime; vmstat 1 5; iostat -x 1 3'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostHighLoad.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # io_time +57 с за минуту: rate = 0.95 > 0.9; for: 15m.
+  - name: диск занят IO 95% времени -> HostDiskIOSaturation warning
+    interval: 1m
+    input_series:
+      - series: 'node_disk_io_time_seconds_total{job="node", instance="host.docker.internal:9100", device="sda"}'
+        values: "0+57x30"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: obs-host
+        alertname: HostDiskIOSaturation
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: obs-host
+        alertname: HostDiskIOSaturation
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              device: sda
+              severity: warning
+            exp_annotations:
+              summary: 'Диск sda занят IO 95% времени'
+              description: 'Длительное насыщение дискового ввода-вывода.'
+              runbook: 'iostat -x 1 5; iotop -o'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostDiskIOSaturation.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # offset 0.1 > 0.05 и deriv = 0 (не сходится); for: 10m.
+  - name: часы ушли на 100 мс и не возвращаются -> HostClockSkew warning
+    interval: 1m
+    input_series:
+      - series: 'node_timex_offset_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "0.1x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-host
+        alertname: HostClockSkew
+        exp_alerts: []
+      - eval_time: 14m
+        groupname: obs-host
+        alertname: HostClockSkew
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Рассинхрон времени VM: 100ms'
+              description: 'Типично после паузы/снапшота VM. Метрики и TLS чувствительны к времени.'
+              runbook: 'chronyc tracking; sudo chronyc makestep; проверьте синхронизацию времени гипервизора'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostClockSkew.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # sync_status = 0 всё окно 5m и maxerror = 16 с; for: 10m.
+  - name: NTP не синхронизирует -> HostClockNotSynchronising warning
+    interval: 1m
+    input_series:
+      - series: 'node_timex_sync_status{job="node", instance="host.docker.internal:9100"}'
+        values: "0x20"
+      - series: 'node_timex_maxerror_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "16x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-host
+        alertname: HostClockNotSynchronising
+        exp_alerts: []
+      - eval_time: 14m
+        groupname: obs-host
+        alertname: HostClockNotSynchronising
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Часы VM не синхронизируются с NTP'
+              description: 'chrony не может синхронизировать время (нет сети/NTP-серверов).'
+              runbook: 'chronyc sources -v; systemctl status chrony; в офлайне задайте локальный NTP (NTP_SERVERS)'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostClockNotSynchronising.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # SwapFree 1 GiB из 4 GiB; for: 15m.
+  - name: swap занят на 75% -> HostSwapHigh warning
+    interval: 1m
+    input_series:
+      - series: 'node_memory_SwapFree_bytes{job="node", instance="host.docker.internal:9100"}'
+        values: "1073741824x25"
+      - series: 'node_memory_SwapTotal_bytes{job="node", instance="host.docker.internal:9100"}'
+        values: "4294967296x25"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: obs-host
+        alertname: HostSwapHigh
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: obs-host
+        alertname: HostSwapHigh
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Swap использован на 75%'
+              description: 'Активный свопинг замедляет VictoriaMetrics/VictoriaLogs.'
+              runbook: 'vmstat 1 5 (si/so); увеличьте RAM VM или снизьте mem_limit сервисов'
+              runbook_url: 'https://grafana.lab.test/runbooks/HostSwapHigh.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Бэкапы идут, а проверка восстановлением за ними не запускается: отметка её
+  # последнего запуска отстаёт на 30 часов. Значения абсолютные, но сравниваются
+  # между собой, а не с time(), — правило от эпохи теста не зависит.
+  - name: проверка бэкапа не запускается -> BackupVerifyNotRunning warning
+    interval: 1m
+    input_series:
+      - series: 'obs_backup_last_success_timestamp_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "1800000x20"
+      - series: 'obs_backup_verify_last_run_timestamp_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "1692000x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-backup
+        alertname: BackupVerifyNotRunning
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: obs-backup
+        alertname: BackupVerifyNotRunning
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Проверка бэкапа не запускалась больше суток, хотя бэкапы идут'
+              description: 'Отметка последнего запуска проверки отстаёт от последнего успешного бэкапа больше чем на 26 часов: ExecStartPost у obs-backup.service не отрабатывает, и свежие бэкапы никто не восстанавливал.'
+              runbook: 'systemctl cat obs-backup.service | grep ExecStartPost; make backup-verify'
+              runbook_url: 'https://grafana.lab.test/runbooks/BackupVerifyNotRunning.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Негативный кейс: проверка отработала сразу после бэкапа (отставание 40 с) — молчит.
+  - name: проверка бэкапа идёт следом за бэкапом -> BackupVerifyNotRunning молчит
+    interval: 1m
+    input_series:
+      - series: 'obs_backup_last_success_timestamp_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "1800000x20"
+      - series: 'obs_backup_verify_last_run_timestamp_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "1799960x20"
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: obs-backup
+        alertname: BackupVerifyNotRunning
+        exp_alerts: []

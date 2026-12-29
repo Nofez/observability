@@ -1,0 +1,169 @@
+# =============================================================================
+# .github/workflows/ci.yml — те же проверки, что `make lint` и `.gitlab-ci.yml`,
+# на раннерах GitHub. Стадии и их состав повторяют GitLab-пайплайн один в один:
+# static -> config -> test -> security (README 12).
+#
+# Почему LINT_MODE=docker, а не `container:` у job'ов, как в GitLab. Для job'а с
+# `container:` раннер подкладывает внутрь собственный Node, слинкованный с glibc;
+# в alpine- и distroless-образах (а это здесь shellcheck, nginx, alpine, vmalert,
+# vmalert-tool, alloy) он не запускается, и actions/checkout падает ещё до первой
+# команды. Поэтому job выполняется на обычном ubuntu-latest, а scripts/lint.sh сам
+# поднимает нужный образ — тот же путь кода, что у `make lint` на машине разработчика.
+# Версии инструментов — ci/tool-versions.env, образы стека — docker-compose.yml.
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  LINT_MODE: docker
+
+jobs:
+  static:
+    name: static / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: terraform
+            checks: terraform
+          - name: tflint
+            checks: tflint
+          - name: yamllint
+            checks: yaml
+          - name: shellcheck
+            checks: shell
+          - name: versions
+            checks: versions env-keys
+          - name: readme
+            checks: readme
+          - name: measurement
+            checks: coverage model labels
+    steps:
+      - uses: actions/checkout@v4
+      # terraform init -backend=false тянет провайдеров: кэшируем по lock-файлу.
+      - name: Кэш провайдеров Terraform
+        if: matrix.name == 'terraform'
+        uses: actions/cache@v4
+        with:
+          path: terraform/.terraform/providers
+          key: tf-providers-${{ hashFiles('terraform/.terraform.lock.hcl') }}
+          restore-keys: tf-providers-
+      - name: lint.sh ${{ matrix.checks }}
+        run: sh scripts/lint.sh ${{ matrix.checks }}
+
+  config:
+    name: config / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: static
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: compose
+            checks: compose
+          - name: vmalert
+            checks: vmalert
+          - name: alertmanager
+            checks: alertmanager
+          - name: dashboards
+            checks: dashboards
+          - name: alloy
+            checks: alloy
+          - name: nginx
+            checks: nginx
+    steps:
+      - uses: actions/checkout@v4
+      - name: lint.sh ${{ matrix.checks }}
+        run: sh scripts/lint.sh ${{ matrix.checks }}
+
+  test:
+    name: test / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: config
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rules-test
+            checks: rules-test
+          - name: am-routes
+            checks: am-routes
+          - name: terraform-test
+            checks: terraform-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Кэш провайдеров Terraform
+        if: matrix.name == 'terraform-test'
+        uses: actions/cache@v4
+        with:
+          path: terraform/.terraform/providers
+          key: tf-providers-${{ hashFiles('terraform/.terraform.lock.hcl') }}
+          restore-keys: tf-providers-
+      - name: lint.sh ${{ matrix.checks }}
+        run: sh scripts/lint.sh ${{ matrix.checks }}
+
+  security:
+    name: security / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: trivy
+            checks: trivy
+          - name: gitleaks
+            checks: secrets
+    steps:
+      # gitleaks ищет секрет и в удалённых коммитах — нужна вся история.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Кэш базы уязвимостей Trivy
+        if: matrix.name == 'trivy'
+        uses: actions/cache@v4
+        with:
+          path: .trivycache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: lint.sh ${{ matrix.checks }}
+        env:
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.trivycache
+        run: sh scripts/lint.sh ${{ matrix.checks }}
+
+  # Единый статус для branch protection: один required check вместо восемнадцати.
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    needs: [static, config, test, security]
+    if: always()
+    steps:
+      - name: Итог стадий
+        run: |
+          printf 'static=%s config=%s test=%s security=%s\n' \
+            '${{ needs.static.result }}' '${{ needs.config.result }}' \
+            '${{ needs.test.result }}' '${{ needs.security.result }}'
+          [ '${{ needs.static.result }}'   = success ] || exit 1
+          [ '${{ needs.config.result }}'   = success ] || exit 1
+          [ '${{ needs.test.result }}'     = success ] || exit 1
+          [ '${{ needs.security.result }}' = success ] || exit 1

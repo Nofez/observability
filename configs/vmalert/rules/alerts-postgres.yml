@@ -1,0 +1,102 @@
+# =============================================================================
+# alerts-postgres.yml — PostgreSQL демо-приложения (postgres_exporter).
+# =============================================================================
+groups:
+  - name: obs-postgres
+    interval: 30s
+    rules:
+      - alert: PostgresExporterDown
+        expr: up{job="postgres"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "postgres_exporter недоступен"
+          description: "Нет метрик PostgreSQL 2 минуты (сам PostgreSQL может работать)."
+          runbook: "docker compose logs --tail=100 postgres-exporter"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresExporterDown.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: PostgresDown
+        expr: pg_up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL недоступен для экспортера"
+          description: "pg_up=0: экспортер не может подключиться к БД demo."
+          runbook: "docker compose ps postgres; docker compose logs --tail=100 postgres"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresDown.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: PostgresTooManyConnections
+        expr: instance:pg_connections_used:ratio > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Подключений к PostgreSQL {{ $value | humanizePercentage }} от max_connections"
+          description: "Риск отказа в новых подключениях."
+          runbook: "make psql -> SELECT state, count(*) FROM pg_stat_activity GROUP BY 1;"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresTooManyConnections.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: PostgresLowCacheHitRatio
+        expr: |
+          datname:pg_cache_hit:ratio_rate5m{datname="demo"} < 0.90
+            and on (datname)
+          sum by (datname) (
+            rate(pg_stat_database_blks_hit{job="postgres", datname="demo"}[5m])
+            + rate(pg_stat_database_blks_read{job="postgres", datname="demo"}[5m])
+          ) > 50
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cache hit ratio БД demo {{ $value | humanizePercentage }}"
+          description: "Много чтений с диска — мал shared_buffers или неэффективные запросы."
+          runbook: "Проверьте shared_buffers и тяжёлые запросы (log_min_duration_statement=500ms)"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresLowCacheHitRatio.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: PostgresDeadlocksDetected
+        expr: increase(pg_stat_database_deadlocks{job="postgres", datname="demo"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Взаимоблокировки в БД demo: {{ $value | printf \"%.0f\" }} за 10 минут"
+          description: "PostgreSQL обнаружил deadlock-и."
+          runbook: "docker compose logs postgres | grep -i deadlock"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresDeadlocksDetected.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: PostgresLongRunningTransaction
+        expr: pg_stat_activity_max_tx_duration{job="postgres", datname="demo"} > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Транзакция в БД demo длится {{ $value | humanizeDuration }}"
+          description: "Долгие транзакции держат блокировки и мешают autovacuum."
+          runbook: "make psql -> SELECT pid, now()-xact_start, query FROM pg_stat_activity ORDER BY 2 DESC NULLS LAST LIMIT 5;"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresLongRunningTransaction.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: PostgresHighRollbackRatio
+        expr: |
+          sum by (datname) (rate(pg_stat_database_xact_rollback{job="postgres", datname="demo"}[5m]))
+            /
+          sum by (datname) (
+            rate(pg_stat_database_xact_commit{job="postgres", datname="demo"}[5m])
+            + rate(pg_stat_database_xact_rollback{job="postgres", datname="demo"}[5m])
+          ) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Доля откатов транзакций в БД demo {{ $value | humanizePercentage }}"
+          description: "Приложение часто откатывает транзакции (ошибки, конфликты)."
+          runbook: "Ищите ошибки БД в логах demo-app: {service=\"demo-app\"} level:=error"
+          runbook_url: "{{ $externalURL }}/runbooks/PostgresHighRollbackRatio.md"
+          dashboard_uid: obs-logs-explorer

@@ -1,0 +1,15 @@
+# =============================================================================
+# systemd/obs-deadman.timer — такт внешнего dead man's switch: раз в минуту.
+# Внешний сервис настройте на period 1 min и grace 5 min (README 10.2, ADR-0012).
+# Проверка: systemctl list-timers obs-deadman.timer; make deadman-check
+# =============================================================================
+[Unit]
+Description=Observability Lab dead man's switch: ping every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,164 @@
+# =============================================================================
+# configs/vmalert/rules-logs/logs-alerts.yml — правила по ЛОГАМ (LogsQL).
+# Выполняет отдельный экземпляр vmalert-logs (-datasource.url=VictoriaLogs,
+# -rule.defaultRuleType=vlogs): у одного vmalert может быть только один datasource.
+#
+# * Фильтр по времени в expr НЕ пишется: vmalert сам добавляет _time:<interval группы>.
+# * Выражение обязано заканчиваться stats-пайпом; поля "by (...)" становятся метками
+#   алерта/ряда, порог задаётся пайпом filter.
+# * Recording-правила пишут результат в VictoriaMetrics (-remoteWrite.url) —
+#   так появляются метрики "из логов" (дашборд Logs Explorer).
+# * Метки detected_level нормализованы Alloy: info, warn, error, fatal (и debug).
+# Проверка синтаксиса: make lint (vmalert -dryRun -rule.defaultRuleType=vlogs).
+# =============================================================================
+groups:
+  # Heartbeat цепочки VictoriaLogs -> vmalert-logs -> Alertmanager (как Watchdog).
+  # stats count() без by всегда возвращает одну строку, поэтому алерт горит всегда.
+  - name: obs-logs-watchdog
+    type: vlogs
+    interval: 1m
+    rules:
+      - alert: LogsWatchdog
+        expr: '* | stats count() as rows'
+        labels:
+          severity: none
+        annotations:
+          summary: "Heartbeat алертинга по логам (должен гореть всегда)"
+          description: "Если пропал из Alertmanager — vmalert-logs или VictoriaLogs не работают."
+          runbook_url: "{{ $externalURL }}/runbooks/LogsWatchdog.md"
+
+  # Безопасность: перебор SSH (journald, юнит ssh.service; сообщения пишет sshd
+  # или sshd-session/sshd-auth в OpenSSH >= 9.8 — все они внутри ssh.service).
+  - name: obs-logs-security
+    type: vlogs
+    interval: 2m
+    rules:
+      - alert: SSHBruteForceDetected
+        expr: >-
+          {job="systemd-journal", unit="ssh.service"} ("Invalid user" or "Failed password" or "Failed publickey")
+          | extract "from <ip> port "
+          | filter ip:*
+          | stats by (ip) count() as failures
+          | filter failures:>=10
+        labels:
+          severity: warning
+          service: ssh
+        annotations:
+          summary: "SSH: {{ $value }} неудачных попыток входа с {{ $labels.ip }} за 2 минуты"
+          description: "Похоже на перебор пользователей/ключей. fail2ban должен заблокировать адрес (кроме 127.0.0.1)."
+          runbook: "sudo fail2ban-client status sshd; journalctl -u ssh -n 50; make chaos-ssh (учебная имитация)"
+          runbook_url: "{{ $externalURL }}/runbooks/SSHBruteForceDetected.md"
+          dashboard_uid: obs-logs-explorer
+
+      # Успешный вход по SSH с ПУБЛИЧНОГО IPv4. Входы из частных сетей (стенд, хост,
+      # Tailscale/CGNAT) — норма: make на хосте ходит на VM по SSH постоянно.
+      # Строки блока сворачиваются YAML в одну (>-): продолжение фильтра — с того же отступа,
+      # иначе folded-скаляр сохранит перевод строки.
+      - alert: SSHLoginFromPublicAddress
+        expr: >-
+          {job="systemd-journal", unit="ssh.service"} "Accepted"
+          | extract "from <ip> port "
+          | filter ip:ipv4_range("0.0.0.0/0") -ip:ipv4_range("10.0.0.0/8") -ip:ipv4_range("172.16.0.0/12")
+          -ip:ipv4_range("192.168.0.0/16") -ip:ipv4_range("127.0.0.0/8") -ip:ipv4_range("100.64.0.0/10")
+          | stats by (ip) count() as logins
+          | filter logins:>0
+        labels:
+          severity: warning
+          service: ssh
+        annotations:
+          summary: "SSH: успешный вход с публичного адреса {{ $labels.ip }}"
+          description: "Стенд живёт в закрытой сети: вход с публичного IPv4 — либо проброшен порт, либо ключ скомпрометирован."
+          runbook: "last -i | head; journalctl -u ssh | grep Accepted; проверьте ~/.ssh/authorized_keys"
+          runbook_url: "{{ $externalURL }}/runbooks/SSHLoginFromPublicAddress.md"
+          dashboard_uid: obs-logs-explorer
+
+      # Неудачи sudo: неверный пароль или пользователь не в sudoers. Удачный sudo — норма
+      # (make backup-timer-install и др.), поэтому алерт только на отказы. Одна неудача
+      # даёт 1–2 строки (pam_unix + итог sudo), поэтому в тексте — «строк», а не «попыток».
+      - alert: SudoAuthFailure
+        expr: >-
+          {job="systemd-journal", syslog_identifier="sudo"} ("incorrect password attempt" or "NOT in sudoers" or "authentication failure")
+          | stats count() as failures
+          | filter failures:>0
+        labels:
+          severity: warning
+          service: ssh
+        annotations:
+          summary: "sudo: {{ $value }} строк об отказе за 2 минуты"
+          description: "Неверный пароль sudo или пользователь не в sudoers — попытка повышения привилегий."
+          runbook: "journalctl -t sudo -n 50; last -i | head"
+          runbook_url: "{{ $externalURL }}/runbooks/SudoAuthFailure.md"
+          dashboard_uid: obs-logs-explorer
+
+      # Перебор паролей на edge: всплеск 401 с одного адреса. Basic Auth закрывает alerts./vm./logs.;
+      # /login Grafana при неверном пароле тоже отвечает 401 — такой перебор попадает сюда же.
+      # Порог 20 за 2 минуты: make verify даёт 3 штуки 401 (по одной на vhost), браузер — 1 на vhost.
+      - alert: EdgeBasicAuthBruteForce
+        expr: >-
+          {service="nginx"} status:=401
+          | stats by (remote_addr) count() as failures
+          | filter failures:>=20
+        labels:
+          severity: warning
+          service: nginx
+        annotations:
+          summary: "nginx: {{ $value }} отказов Basic Auth с {{ $labels.remote_addr }} за 2 минуты"
+          description: "Похоже на перебор паролей служебных UI (Alertmanager, VMUI, VictoriaLogs — Basic Auth; Grafana — /login). Адрес уже прошёл IP allowlist."
+          runbook: "Logs Explorer: {service=\"nginx\"} status:=401; сузьте allowed_cidrs; make chaos-basic-auth (учебная имитация)"
+          runbook_url: "{{ $externalURL }}/runbooks/EdgeBasicAuthBruteForce.md"
+          dashboard_uid: obs-logs-explorer
+
+  # Приложения и edge: всплески ошибок в логах (дополняют метрические алерты:
+  # срабатывают и там, где метрик нет — любые сервисы стека, journald).
+  - name: obs-logs-app
+    type: vlogs
+    interval: 1m
+    rules:
+      - alert: DemoAppErrorLogBurst
+        expr: '{service="demo-app", detected_level="error"} | stats count() as errors | filter errors:>=30'
+        for: 2m
+        labels:
+          severity: warning
+          service: demo-app
+        annotations:
+          summary: "demo-app: {{ $value }} ERROR-записей в логах за минуту"
+          description: "Всплеск ошибок в логах приложения (база: единицы в минуту от синтетического /api/error)."
+          runbook: "Logs Explorer: {service=\"demo-app\"} detected_level:=error; make chaos-status"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppErrorLogBurst.md"
+          dashboard_uid: obs-logs-explorer
+
+      - alert: EdgeHttp5xxLogBurst
+        expr: '{service="nginx"} status:>=500 | stats by (http_host) count() as errors | filter errors:>=30'
+        for: 2m
+        labels:
+          severity: warning
+          service: nginx
+        annotations:
+          summary: "nginx: {{ $value }} ответов 5xx за минуту для {{ $labels.http_host }}"
+          description: "Edge отдаёт 5xx: упал upstream (502/504) или приложение возвращает ошибки."
+          runbook: "Logs Explorer: {service=\"nginx\"} status:>=500; docker compose ps"
+          runbook_url: "{{ $externalURL }}/runbooks/EdgeHttp5xxLogBurst.md"
+          dashboard_uid: obs-logs-explorer
+
+      - alert: ContainerFatalLogs
+        expr: '{job="docker", detected_level=~"fatal|panic"} | stats by (service) count() as fatal_logs | filter fatal_logs:>0'
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}: FATAL/PANIC в логах ({{ $value }} за минуту)"
+          description: "Компонент сообщил о фатальной ошибке — вероятен рестарт или потеря функции."
+          runbook: "docker compose logs --tail=200 {{ $labels.service }}; docker compose ps"
+          runbook_url: "{{ $externalURL }}/runbooks/ContainerFatalLogs.md"
+          dashboard_uid: obs-logs-explorer
+
+  # Метрики из логов: число записей в минуту (пишутся в VictoriaMetrics).
+  - name: obs-logs-recording
+    type: vlogs
+    interval: 1m
+    rules:
+      - record: logs:entries_by_level:count1m
+        expr: '{job="docker"} | stats by (service, detected_level) count() as entries'
+      - record: logs:edge_requests_by_status:count1m
+        expr: '{service="nginx"} | stats by (status) count() as requests'
+      - record: logs:ssh_auth_failures:count1m
+        expr: '{job="systemd-journal", unit="ssh.service"} ("Invalid user" or "Failed password" or "Failed publickey") | stats count() as failures'

@@ -1,0 +1,16 @@
+# =============================================================================
+# systemd/obs-backup.timer — ежедневный бэкап в 03:30 (+ случайная задержка до 15 мин).
+# Persistent=true: если VM была выключена/на паузе в 03:30, бэкап выполнится
+# при следующем старте. Проверка: systemctl list-timers obs-backup.timer
+# Альтернатива на cron:  30 3 * * * cd /opt/observability && ./scripts/backup.sh
+# =============================================================================
+[Unit]
+Description=Daily Observability Lab backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate для observability-lab: образы Compose/CI, провайдеры Terraform, Python-зависимости, pre-commit. Обновления приходят merge request'ами и проходят тот же CI (lint, тесты правил, terraform test, trivy).",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "labels": ["dependencies"],
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
+  "pre-commit": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "description": "Компоненты VictoriaMetrics обязаны иметь один тег (проверяет scripts/lint.sh versions) — одно MR на всех.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "victoriametrics/victoria-metrics",
+        "victoriametrics/vmagent",
+        "victoriametrics/vmalert",
+        "victoriametrics/vmbackup",
+        "victoriametrics/vmrestore",
+        "victoriametrics/vmalert-tool"
+      ],
+      "groupName": "VictoriaMetrics"
+    },
+    {
+      "description": "OpenTelemetry Python: ядро (1.x) и contrib (0.xbY) выпускаются парами — обновлять вместе.",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["/^opentelemetry-/"],
+      "groupName": "OpenTelemetry Python"
+    },
+    {
+      "description": "Сканеры безопасности: только точные версии и ручное подтверждение (история компрометации trivy 0.69.4-0.69.6).",
+      "matchPackageNames": ["aquasec/trivy", "ghcr.io/gitleaks/gitleaks"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Мажорные версии стека — только после ревью changelog и ручного подтверждения.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Образы инструментов CI и базовые образы в ARG Dockerfile: *_IMAGE=<образ>:<тег>",
+      "managerFilePatterns": [
+        "/(^|/)ci/tool-versions\\.env$/",
+        "/(^|/)\\.gitlab-ci\\.yml$/",
+        "/(^|/)Dockerfile$/"
+      ],
+      "matchStrings": [
+        "_IMAGE[=:][ \\t]*\"?(?<depName>[a-z0-9./_-]+):(?<currentValue>[A-Za-z0-9._-]+)\"?"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Версия yamllint для CI",
+      "managerFilePatterns": [
+        "/(^|/)ci/tool-versions\\.env$/",
+        "/(^|/)\\.gitlab-ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "YAMLLINT_VERSION[=:][ \\t]*\"?(?<currentValue>[0-9.]+)\"?"
+      ],
+      "depNameTemplate": "yamllint",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "Плагин Grafana VictoriaLogs в GF_PLUGINS_PREINSTALL",
+      "managerFilePatterns": ["/(^|/)docker-compose\\.yml$/"],
+      "matchStrings": [
+        "GF_PLUGINS_PREINSTALL:[ \\t]*(?<depName>victoriametrics-logs-datasource)@(?<currentValue>[0-9.]+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "VictoriaMetrics/victorialogs-datasource",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ]
+}

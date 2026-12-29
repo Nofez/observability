@@ -1,0 +1,78 @@
+# =============================================================================
+# configs/blackbox/blackbox.yml — модули проб blackbox_exporter.
+# CA для проверки локальных сертификатов монтируется из .generated/tls/ca.crt.
+# Цели и выбор модулей — в configs/vmagent/vmagent.yml и targets/*.yml.
+# =============================================================================
+modules:
+  # HTTPS через nginx, ожидаем 2xx, цепочка проверяется до локального Root CA.
+  https_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: false
+      tls_config:
+        ca_file: /etc/blackbox/ca.crt
+
+  # UI за Basic Auth: без учётных данных корректный ответ — 401 (TLS всё равно проверяется).
+  https_401:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: [401]
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: false
+      tls_config:
+        ca_file: /etc/blackbox/ca.crt
+
+  # Внешний HTTPS (Telegram Bot API) — системные CA, редиректы разрешены.
+  http_2xx_external:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: true
+
+  tcp_connect:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4
+
+  # Непривилегированный ICMP: в compose задан sysctl net.ipv4.ping_group_range.
+  icmp_ping:
+    prober: icmp
+    timeout: 5s
+    icmp:
+      preferred_ip_protocol: ip4
+
+  # Встроенный DNS Docker (127.0.0.11) должен резолвить имена сервисов стека.
+  dns_docker_internal:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: victoriametrics
+      query_type: A
+      transport_protocol: udp
+      preferred_ip_protocol: ip4
+      valid_rcodes: [NOERROR]
+
+  # Внешний DNS: имя, нужное для доставки алертов в Telegram.
+  dns_external:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: api.telegram.org
+      query_type: A
+      transport_protocol: udp
+      preferred_ip_protocol: ip4
+      valid_rcodes: [NOERROR]

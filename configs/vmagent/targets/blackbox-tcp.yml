@@ -1,0 +1,9 @@
+# file_sd: TCP-пробы (модуль tcp_connect). Изменения подхватываются без рестарта.
+- targets: ["host.docker.internal:22"]
+  labels:
+    service: sshd
+    scope: internal
+- targets: ["postgres:5432"]
+  labels:
+    service: postgres
+    scope: internal

@@ -1,0 +1,162 @@
+# =============================================================================
+# tests/vmalert/app.test.yml — unit-тесты правил demo-app (vmalert-tool unittest).
+# Запуск: make test  (scripts/lint.sh rules-test; vmalert-tool в контейнере).
+#
+# * Пути rule_files — относительно каталога этого файла.
+# * vmalert-tool поднимает временную VictoriaMetrics, записывает input_series
+#   с шагом interval и вычисляет ВСЕ группы раз в evaluation_interval.
+# * Аннотации сравниваются ТОЧНО: правка текста алерта = правка ожиданий здесь.
+#   $externalURL = https://grafana.lab.test (флаг -external.url в lint.sh),
+#   метка alertgroup отключена (-disableAlertgroupLabel).
+# * Нотация values: "1x5" = 6 точек со значением 1; "0+6x30" = 0, 6, 12 ... (31 точка).
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/recording.yml
+  - ../../configs/vmalert/rules/alerts-app.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Реплика отвечала 6 минут, затем up=0: DemoAppDown (for: 1m) горит к 12-й минуте.
+  - name: demo-app down -> DemoAppDown critical
+    interval: 1m
+    input_series:
+      - series: 'up{job="demo-app", instance="172.30.30.5:8000", service="demo-app"}'
+        values: "1x5 0x15"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: obs-demo-app
+        alertname: DemoAppDown
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-demo-app
+        alertname: DemoAppDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: demo-app
+            exp_annotations:
+              summary: 'demo-app недоступно (нет ни одной живой реплики)'
+              description: 'Ни одна цель job=demo-app не отвечает на /metrics больше минуты.'
+              runbook: 'docker compose ps demo-app; docker compose logs --tail=100 demo-app; make up'
+              runbook_url: 'https://grafana.lab.test/runbooks/DemoAppDown.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # 54 успешных + 6 ошибок 5xx в минуту = ровно 10% 5xx:
+  # горит warning (> 5%), но не critical (> 20%).
+  - name: 10% ответов 5xx -> DemoAppHigh5xxRate warning
+    interval: 1m
+    input_series:
+      - series: 'up{job="demo-app", instance="172.30.30.5:8000", service="demo-app"}'
+        values: "1x30"
+      - series: 'http_requests_total{job="demo-app", route="/api/items", method="GET", status="200"}'
+        values: "0+54x30"
+      - series: 'http_requests_total{job="demo-app", route="/api/items", method="GET", status="500"}'
+        values: "0+6x30"
+    metricsql_expr_test:
+      - expr: job:http_requests_5xx:ratio_rate5m
+        eval_time: 15m
+        exp_samples:
+          - labels: 'job:http_requests_5xx:ratio_rate5m{job="demo-app"}'
+            value: 0.1
+      - expr: job:http_requests:rate5m
+        eval_time: 15m
+        exp_samples:
+          - labels: 'job:http_requests:rate5m{job="demo-app"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: obs-demo-app
+        alertname: DemoAppHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              job: demo-app
+              severity: warning
+              service: demo-app
+            exp_annotations:
+              summary: 'demo-app: доля 5xx 10%'
+              description: 'Больше 5% ответов — ошибки сервера (5m окно).'
+              runbook: 'Логи ошибок: Grafana -> Logs Explorer, запрос {service="demo-app"} level:=error; make chaos-status'
+              runbook_url: 'https://grafana.lab.test/runbooks/DemoAppHigh5xxRate.md'
+              dashboard_uid: 'obs-demo-red'
+      - eval_time: 15m
+        groupname: obs-demo-app
+        alertname: DemoAppDown
+        exp_alerts: []
+
+  # app_db_up=0 дольше for: 1m; max() снимает метки ряда — у алерта только метки правила.
+  - name: БД недоступна приложению -> DemoAppDbUnhealthy critical
+    interval: 1m
+    input_series:
+      - series: 'app_db_up{job="demo-app", instance="172.30.30.5:8000"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-demo-app
+        alertname: DemoAppDbUnhealthy
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-demo-app
+        alertname: DemoAppDbUnhealthy
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: demo-app
+            exp_annotations:
+              summary: 'demo-app не может подключиться к PostgreSQL'
+              description: 'Фоновая проверка SELECT 1 не проходит больше минуты.'
+              runbook: 'docker compose ps postgres; логи: {service="demo-app"} "database error"'
+              runbook_url: 'https://grafana.lab.test/runbooks/DemoAppDbUnhealthy.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # p95 = 0.8 с: выше 0.5 (warning, for 5m), ниже 1.5 (critical). В 3m — ещё pending.
+  - name: p95 800 мс -> DemoAppHighLatencyP95 warning, critical молчит
+    interval: 1m
+    input_series:
+      - series: 'job:http_request_duration_seconds:p95_5m{job="demo-app"}'
+        values: "0.8x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-demo-app
+        alertname: DemoAppHighLatencyP95
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-demo-app
+        alertname: DemoAppHighLatencyP95
+        exp_alerts:
+          - exp_labels:
+              job: demo-app
+              severity: warning
+              service: demo-app
+            exp_annotations:
+              summary: 'demo-app: p95 latency 800ms'
+              description: '95-й перцентиль задержки выше 500 мс.'
+              runbook: 'Дашборд Demo App RED: latency by route; проверьте /api/slow и CPU'
+              runbook_url: 'https://grafana.lab.test/runbooks/DemoAppHighLatencyP95.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # Генератор трафика остановлен: rate5m = 0 дольше for: 10m.
+  - name: нет трафика 10 минут -> DemoAppNoTraffic info
+    interval: 1m
+    input_series:
+      - series: 'job:http_requests:rate5m{job="demo-app"}'
+        values: "0x15"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-demo-app
+        alertname: DemoAppNoTraffic
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: obs-demo-app
+        alertname: DemoAppNoTraffic
+        exp_alerts:
+          - exp_labels:
+              job: demo-app
+              severity: info
+              service: demo-app
+            exp_annotations:
+              summary: 'demo-app не получает трафик 10 минут'
+              description: 'Вероятно, остановлен traffic-gen.'
+              runbook: 'docker compose ps traffic-gen; docker compose up -d traffic-gen'
+              runbook_url: 'https://grafana.lab.test/runbooks/DemoAppNoTraffic.md'
+              dashboard_uid: 'obs-demo-red'

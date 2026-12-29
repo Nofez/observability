@@ -1,0 +1,315 @@
+# =============================================================================
+# alerts-host.yml — VM (node_exporter): CPU, RAM, диск, время, systemd, бэкапы.
+# =============================================================================
+groups:
+  - name: obs-host
+    interval: 30s
+    rules:
+      - alert: HostExporterDown
+        expr: up{job="node"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "node_exporter недоступен ({{ $labels.instance }})"
+          description: "vmagent не может собрать метрики хоста 2 минуты. Метрики VM не обновляются."
+          runbook: "docker compose ps node-exporter; sudo ufw status | grep 9100; curl -s http://172.17.0.1:9100/metrics | head"
+          runbook_url: "{{ $externalURL }}/runbooks/HostExporterDown.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostHighCpuUsage
+        expr: instance:node_cpu_utilisation:ratio > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая загрузка CPU: {{ $value | humanizePercentage }}"
+          description: "Загрузка CPU {{ $labels.instance }} выше 85% более 5 минут."
+          runbook: "top -o %CPU; docker stats --no-stream; проверьте chaos-test cpu"
+          runbook_url: "{{ $externalURL }}/runbooks/HostHighCpuUsage.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostHighLoad
+        expr: |
+          node_load5{job="node"}
+            / on (instance)
+          count by (instance) (node_cpu_seconds_total{job="node", mode="idle"}) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Load average 5m в {{ $value | printf \"%.1f\" }} раза выше числа vCPU"
+          description: "Длительная очередь на CPU/IO на {{ $labels.instance }}."
+          runbook: "uptime; vmstat 1 5; iostat -x 1 3"
+          runbook_url: "{{ $externalURL }}/runbooks/HostHighLoad.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostMemoryHigh
+        expr: instance:node_memory_utilisation:ratio > 0.90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Память VM занята на {{ $value | humanizePercentage }}"
+          description: "Доступной памяти меньше 10% более 5 минут."
+          runbook: "free -h; docker stats --no-stream"
+          runbook_url: "{{ $externalURL }}/runbooks/HostMemoryHigh.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostMemoryHigh
+        expr: instance:node_memory_utilisation:ratio > 0.97
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Память VM почти исчерпана: {{ $value | humanizePercentage }}"
+          description: "Высокий риск OOM-kill контейнеров."
+          runbook: "free -h; dmesg -T | grep -i oom | tail; уменьшите mem_limit или добавьте RAM VM"
+          runbook_url: "{{ $externalURL }}/runbooks/HostMemoryHigh.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostOomKillDetected
+        expr: increase(node_vmstat_oom_kill{job="node"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Обнаружен OOM kill на {{ $labels.instance }}"
+          description: "Ядро завершило процесс(ы) из-за нехватки памяти за последние 10 минут."
+          runbook: "dmesg -T | grep -i 'killed process'; docker ps -a --filter status=exited"
+          runbook_url: "{{ $externalURL }}/runbooks/HostOomKillDetected.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostDiskSpaceLow
+        expr: |
+          instance:node_filesystem_avail:ratio < 0.15
+            and on (instance, device, mountpoint)
+          node_filesystem_readonly{job="node"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Мало места на {{ $labels.mountpoint }}: свободно {{ $value | humanizePercentage }}"
+          description: "Свободно меньше 15% на {{ $labels.device }} ({{ $labels.mountpoint }})."
+          runbook: "df -h; sudo du -xh --max-depth=1 /var/lib/docker | sort -h; docker system df"
+          runbook_url: "{{ $externalURL }}/runbooks/HostDiskSpaceLow.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostDiskSpaceLow
+        expr: |
+          instance:node_filesystem_avail:ratio < 0.05
+            and on (instance, device, mountpoint)
+          node_filesystem_readonly{job="node"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Диск {{ $labels.mountpoint }} почти заполнен: свободно {{ $value | humanizePercentage }}"
+          description: "VictoriaMetrics перейдёт в read-only при < 1GB свободного места (-storage.minFreeDiskSpaceBytes)."
+          runbook: "Удалите временные файлы (chaos-test disk убирает свой файл сам), docker image prune -f, уменьшите retention"
+          runbook_url: "{{ $externalURL }}/runbooks/HostDiskSpaceLow.md"
+          dashboard_uid: obs-lab-overview
+
+      # Место есть, а файлы не создаются: inodes заняты мелкими файлами (логи, кеши,
+      # слои контейнеров). HostDiskSpaceLow этого не видит (docs/blind-spots.md).
+      - alert: HostInodesLow
+        expr: |
+          node_filesystem_files_free{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}
+            / node_filesystem_files{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"} < 0.1
+            and on (instance, device, mountpoint)
+          node_filesystem_readonly{job="node"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Кончаются inodes на {{ $labels.mountpoint }}: свободно {{ $value | humanizePercentage }}"
+          description: "Место на диске есть, но новые файлы скоро перестанут создаваться: inodes заняты мелкими файлами."
+          runbook: "df -i; каталог с множеством мелких файлов — в runbook"
+          runbook_url: "{{ $externalURL }}/runbooks/HostInodesLow.md"
+          dashboard_uid: obs-lab-overview
+
+      # Ядро перемонтирует ФС только для чтения после ошибок ввода-вывода: контейнеры
+      # и PostgreSQL перестают писать. HostDiskSpaceLow read-only ФС исключает намеренно.
+      - alert: HostRootFilesystemReadOnly
+        expr: node_filesystem_readonly{job="node", mountpoint="/"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Корневая ФС {{ $labels.instance }} стала read-only"
+          description: "Ядро перемонтировало / только для чтения (обычно после ошибок ввода-вывода): контейнеры и PostgreSQL не могут писать."
+          runbook: "dmesg | grep -iE 'remount|I/O error|EXT4-fs error'; journalctl -k -p err -b"
+          runbook_url: "{{ $externalURL }}/runbooks/HostRootFilesystemReadOnly.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostDiskWillFillIn24h
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}[6h], 24 * 3600) < 0
+            and on (instance, device, mountpoint)
+          instance:node_filesystem_avail:ratio < 0.4
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} заполнится в течение 24 часов"
+          description: "Линейный прогноз по последним 6 часам предсказывает исчерпание места."
+          runbook: "Проверьте retention (VM_RETENTION/VL_RETENTION) и размер бэкапов в BACKUP_ROOT"
+          runbook_url: "{{ $externalURL }}/runbooks/HostDiskWillFillIn24h.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostDiskIOSaturation
+        expr: rate(node_disk_io_time_seconds_total{job="node"}[5m]) > 0.9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Диск {{ $labels.device }} занят IO {{ $value | humanizePercentage }} времени"
+          description: "Длительное насыщение дискового ввода-вывода."
+          runbook: "iostat -x 1 5; iotop -o"
+          runbook_url: "{{ $externalURL }}/runbooks/HostDiskIOSaturation.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostClockSkew
+        expr: |
+          (node_timex_offset_seconds{job="node"} > 0.05 and deriv(node_timex_offset_seconds{job="node"}[5m]) >= 0)
+            or
+          (node_timex_offset_seconds{job="node"} < -0.05 and deriv(node_timex_offset_seconds{job="node"}[5m]) <= 0)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Рассинхрон времени VM: {{ $value | humanizeDuration }}"
+          description: "Типично после паузы/снапшота VM. Метрики и TLS чувствительны к времени."
+          runbook: "chronyc tracking; sudo chronyc makestep; проверьте синхронизацию времени гипервизора"
+          runbook_url: "{{ $externalURL }}/runbooks/HostClockSkew.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostClockNotSynchronising
+        expr: |
+          min_over_time(node_timex_sync_status{job="node"}[5m]) == 0
+            and
+          node_timex_maxerror_seconds{job="node"} >= 16
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Часы VM не синхронизируются с NTP"
+          description: "chrony не может синхронизировать время (нет сети/NTP-серверов)."
+          runbook: "chronyc sources -v; systemctl status chrony; в офлайне задайте локальный NTP (NTP_SERVERS)"
+          runbook_url: "{{ $externalURL }}/runbooks/HostClockNotSynchronising.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostSystemdUnitFailed
+        expr: node_systemd_unit_state{job="node", state="failed"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "systemd unit {{ $labels.name }} в состоянии failed"
+          description: "Юнит {{ $labels.name }} завершился с ошибкой."
+          runbook: "systemctl status {{ $labels.name }}; journalctl -u {{ $labels.name }} -n 100"
+          runbook_url: "{{ $externalURL }}/runbooks/HostSystemdUnitFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostSwapHigh
+        expr: |
+          (1 - node_memory_SwapFree_bytes{job="node"} / node_memory_SwapTotal_bytes{job="node"}) > 0.5
+            and
+          node_memory_SwapTotal_bytes{job="node"} > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Swap использован на {{ $value | humanizePercentage }}"
+          description: "Активный свопинг замедляет VictoriaMetrics/VictoriaLogs."
+          runbook: "vmstat 1 5 (si/so); увеличьте RAM VM или снизьте mem_limit сервисов"
+          runbook_url: "{{ $externalURL }}/runbooks/HostSwapHigh.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: HostRebooted
+        expr: (time() - node_boot_time_seconds{job="node"}) < 600
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: "VM перезагружена менее 10 минут назад"
+          description: "Uptime {{ $value | humanizeDuration }}. Проверьте, что стек поднялся: make verify."
+          runbook: "make status; make verify"
+          runbook_url: "{{ $externalURL }}/runbooks/HostRebooted.md"
+          dashboard_uid: obs-lab-overview
+
+  - name: obs-backup
+    interval: 60s
+    rules:
+      - alert: BackupFailed
+        expr: obs_backup_last_status{job="node"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Последний бэкап стенда завершился с ошибкой"
+          description: "scripts/backup.sh записал obs_backup_last_status=0."
+          runbook: "journalctl -u obs-backup.service -n 200; make backup"
+          runbook_url: "{{ $externalURL }}/runbooks/BackupFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: BackupVerifyFailed
+        expr: obs_backup_verify_last_status{job="node"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Проверка бэкапа восстановлением не прошла"
+          description: "scripts/backup-verify.sh записал obs_backup_verify_last_status=0: бэкап есть, но восстановить его не получится."
+          runbook: "make backup-verify; journalctl -u obs-backup.service -n 200"
+          runbook_url: "{{ $externalURL }}/runbooks/BackupVerifyFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      # Бэкап делается, а проверка восстановлением за ним не идёт. BackupVerifyFailed
+      # ловит «запустилась и упала» (статус 0), но статусная метрика застывает в
+      # последнем значении, если скрипт перестал запускаться вовсе: коллектор textfile
+      # отдаёт .prom независимо от возраста файла. Сравниваем не возраст, а отставание
+      # одной отметки от другой — без time(), поэтому правило покрывается unit-тестом.
+      # Берём именно last_run (а не last_success): он растёт при любом исходе, так что
+      # с BackupVerifyFailed пересечения нет — это разные режимы отказа.
+      - alert: BackupVerifyNotRunning
+        expr: |
+          obs_backup_last_success_timestamp_seconds{job="node"}
+            - obs_backup_verify_last_run_timestamp_seconds{job="node"} > 26 * 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Проверка бэкапа не запускалась больше суток, хотя бэкапы идут"
+          description: "Отметка последнего запуска проверки отстаёт от последнего успешного бэкапа больше чем на 26 часов: ExecStartPost у obs-backup.service не отрабатывает, и свежие бэкапы никто не восстанавливал."
+          runbook: "systemctl cat obs-backup.service | grep ExecStartPost; make backup-verify"
+          runbook_url: "{{ $externalURL }}/runbooks/BackupVerifyNotRunning.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: BackupTooOld
+        expr: time() - obs_backup_last_success_timestamp_seconds{job="node"} > 26 * 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Успешному бэкапу больше 26 часов ({{ $value | humanizeDuration }})"
+          description: "Таймер obs-backup.timer не отработал или бэкапы падают."
+          runbook: "systemctl list-timers obs-backup.timer; make backup"
+          runbook_url: "{{ $externalURL }}/runbooks/BackupTooOld.md"
+          dashboard_uid: obs-lab-overview
+
+      # RPO на случай потери VM целиком: возраст самого свежего бэкапа, проверенного
+      # на хосте (scripts/backup-offsite.sh). Метрика появляется после первого
+      # make backup-offsite: пока копий вне VM не было, алерт молчит, а
+      # make verify / make doctor предупреждают (opt-in, как и dead man's switch).
+      - alert: BackupOffsiteTooOld
+        expr: time() - obs_backup_offsite_newest_backup_timestamp_seconds{job="node"} > 50 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Самой свежей копии бэкапа вне VM больше 50 часов ({{ $value | humanizeDuration }})"
+          description: "Расписание make backup-offsite на хосте не работает (хост выключен, ключ SSH просит passphrase) или бэкапы на VM не создаются. При потере VM потеряется больше двух суток данных."
+          runbook: "На хосте: make backup-offsite; systemctl --user list-timers obs-backup-offsite.timer (macOS: ~/Library/Logs/obs-lab-backup-offsite.log)"
+          runbook_url: "{{ $externalURL }}/runbooks/BackupOffsiteTooOld.md"
+          dashboard_uid: obs-lab-overview

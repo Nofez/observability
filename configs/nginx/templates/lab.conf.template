@@ -1,0 +1,228 @@
+# =============================================================================
+# configs/nginx/templates/lab.conf.template
+# Рендерится entrypoint'ом nginx (envsubst) в /etc/nginx/conf.d/lab.conf.
+# Подставляются ТОЛЬКО переменные окружения контейнера: LAB_DOMAIN,
+# NGINX_RATE_LIMIT_RPS. Переменные nginx ($host и т.п.) не затрагиваются.
+#
+# Хосты:  grafana.* (своя аутентификация Grafana + allowlist)
+#         app.*     (демо-приложение, без Basic Auth, /admin закрыт)
+#         alerts.*  (Alertmanager + /mailpit/, Basic Auth + allowlist)
+#         vm.*      (VMUI + /vmalert/, Basic Auth + allowlist, запись закрыта)
+#         logs.*    (VictoriaLogs UI, Basic Auth + allowlist, запись закрыта)
+# =============================================================================
+limit_req_zone  $binary_remote_addr zone=req_per_ip:10m rate=${NGINX_RATE_LIMIT_RPS}r/s;
+limit_req_zone  $binary_remote_addr zone=login_per_ip:10m rate=10r/m;
+limit_conn_zone $binary_remote_addr zone=conn_per_ip:10m;
+limit_req_status  429;
+limit_conn_status 429;
+
+# ----------------------------- HTTP -----------------------------------------
+server {
+    listen 80 default_server;
+    server_name _;
+
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ----------------------------- HTTPS: неизвестные хосты ---------------------
+server {
+    listen 443 ssl default_server;
+    http2 on;
+    server_name _;
+    include /etc/nginx/snippets/tls.conf;
+    return 444;
+}
+
+# ----------------------------- Grafana --------------------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name grafana.${LAB_DOMAIN};
+    include /etc/nginx/snippets/tls.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+    if ($lab_allowed = 0) {
+        return 403;
+    }
+    limit_conn conn_per_ip 50;
+    set $upstream_grafana http://grafana:3000;
+
+    location = /metrics {
+        return 404;
+    }
+
+    # Runbooks (docs/runbooks/*.md): на них ведут аннотации runbook_url алертов
+    # ({{ $externalURL }}/runbooks/<Алерт>.md, -external.url vmalert = https://grafana.<домен>).
+    # Markdown отдаётся как text/plain в UTF-8 и читается в браузере без рендера.
+    # Доступ — тот же IP allowlist, что и к Grafana; секретов в runbooks нет.
+    location /runbooks/ {
+        alias /usr/share/nginx/runbooks/;
+        autoindex on;
+        charset utf-8;
+        types {
+            text/plain md;
+        }
+        default_type text/plain;
+    }
+
+    location = /login {
+        limit_req zone=login_per_ip burst=5 nodelay;
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_pass $upstream_grafana;
+    }
+
+    location /api/live/ {
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+        proxy_pass $upstream_grafana;
+    }
+
+    location / {
+        limit_req zone=req_per_ip burst=100 nodelay;
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_pass $upstream_grafana;
+    }
+}
+
+# ----------------------------- Demo app -------------------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name app.${LAB_DOMAIN};
+    include /etc/nginx/snippets/tls.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+    limit_conn conn_per_ip 50;
+    set $upstream_app http://demo-app:8000;
+
+    # Управление chaos-режимом и метрики снаружи недоступны.
+    location ^~ /admin/ {
+        return 403;
+    }
+
+    location = /metrics {
+        return 404;
+    }
+
+    location / {
+        limit_req zone=req_per_ip burst=40 nodelay;
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_pass $upstream_app;
+    }
+}
+
+# ----------------------------- Alertmanager (+ Mailpit) ---------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name alerts.${LAB_DOMAIN};
+    include /etc/nginx/snippets/tls.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+    if ($lab_allowed = 0) {
+        return 403;
+    }
+    auth_basic "obs-lab: alerts";
+    auth_basic_user_file /etc/nginx/lab/htpasswd;
+    limit_conn conn_per_ip 50;
+    set $upstream_alertmanager http://alertmanager:9093;
+    set $upstream_mailpit http://mailpit:8025;
+
+    # Mailpit (профиль offline). Если профиль выключен — ответ 502.
+    location /mailpit/ {
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+        proxy_pass $upstream_mailpit;
+    }
+
+    location / {
+        limit_req zone=req_per_ip burst=50 nodelay;
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_pass $upstream_alertmanager;
+    }
+}
+
+# ----------------------------- VictoriaMetrics (VMUI + vmalert) -------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name vm.${LAB_DOMAIN};
+    include /etc/nginx/snippets/tls.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+    if ($lab_allowed = 0) {
+        return 403;
+    }
+    auth_basic "obs-lab: victoriametrics";
+    auth_basic_user_file /etc/nginx/lab/htpasswd;
+    limit_conn conn_per_ip 50;
+    set $upstream_vm http://victoriametrics:8428;
+
+    location = / {
+        return 302 /vmui/;
+    }
+
+    # Снаружи — только чтение: запись, импорт, снапшоты и админка закрыты.
+    location ~ ^/(api/v1/(admin|import|write)|prometheus/api/v1/(admin|import|write)|snapshot|internal|-/reload|debug/pprof|influx|write|api/put|datadog|opentelemetry|newrelic) {
+        return 403;
+    }
+
+    location / {
+        limit_req zone=req_per_ip burst=100 nodelay;
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_read_timeout 120s;
+        proxy_pass $upstream_vm;
+    }
+}
+
+# ----------------------------- VictoriaLogs ---------------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name logs.${LAB_DOMAIN};
+    include /etc/nginx/snippets/tls.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+    if ($lab_allowed = 0) {
+        return 403;
+    }
+    auth_basic "obs-lab: victorialogs";
+    auth_basic_user_file /etc/nginx/lab/htpasswd;
+    limit_conn conn_per_ip 50;
+    set $upstream_vl http://victorialogs:9428;
+
+    location = / {
+        return 302 /select/vmui/;
+    }
+
+    location ~ ^/(insert|internal|debug/pprof|-/reload) {
+        return 403;
+    }
+
+    # Live tailing: без буферизации, длинный таймаут.
+    location /select/logsql/tail {
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        proxy_pass $upstream_vl;
+    }
+
+    location / {
+        limit_req zone=req_per_ip burst=100 nodelay;
+        include /etc/nginx/snippets/proxy-common.conf;
+        proxy_read_timeout 300s;
+        proxy_pass $upstream_vl;
+    }
+}

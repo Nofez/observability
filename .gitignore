@@ -1,0 +1,31 @@
+# --- Сгенерировано Terraform: секреты, TLS (в т.ч. ключ CA), .env ---
+.generated/
+.env
+make.env
+
+# --- Terraform (lock-файл .terraform.lock.hcl КОММИТИТСЯ) ---
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfplan
+terraform/terraform.tfvars
+terraform/crash.log
+terraform/.terraform.tfstate.lock.info
+
+# --- Бэкапы, выгруженные на хост (make backup-pull / backup-host-secrets) ---
+backups/
+
+# --- Community-дашборды grafana.com (скачиваются make dashboards; lock коммитится) ---
+configs/grafana/dashboards/Community/*.json
+
+# --- Временные файлы проверок / кэш сканеров ---
+.ci-tmp/
+.trivycache/
+
+# --- Python / редакторы / ОС ---
+__pycache__/
+*.pyc
+*.swp
+.idea/
+.vscode/
+.DS_Store

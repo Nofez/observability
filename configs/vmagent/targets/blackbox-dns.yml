@@ -1,0 +1,12 @@
+# file_sd: DNS-пробы. Модуль blackbox задаётся меткой __param_module.
+# 127.0.0.11 — встроенный DNS Docker внутри контейнера blackbox-exporter.
+- targets: ["127.0.0.11:53"]
+  labels:
+    __param_module: dns_docker_internal
+    service: docker-dns
+    scope: internal
+- targets: ["1.1.1.1:53"]
+  labels:
+    __param_module: dns_external
+    service: public-dns
+    scope: external

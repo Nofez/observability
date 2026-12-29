@@ -1,0 +1,18 @@
+# =============================================================================
+# Provisioning дашбордов из файлов. Папки Grafana = подкаталоги
+# configs/grafana/dashboards/ (Overview, Applications, Logs, Community).
+# Community/ наполняет scripts/fetch-dashboards.sh (дашборды grafana.com по ID).
+# allowUiUpdates: false — дашборды as code, правки через Git.
+# =============================================================================
+apiVersion: 1
+
+providers:
+  - name: obs-lab
+    orgId: 1
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /var/lib/grafana-dashboards
+      foldersFromFilesStructure: true

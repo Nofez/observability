@@ -1,0 +1,10 @@
+# ВНИМАНИЕ: замените Nofez/observability-lab на свой путь после создания репозитория,
+# иначе обе ссылки будут вести в никуда. Больше нигде в проекте плейсхолдеров нет.
+blank_issues_enabled: true
+contact_links:
+  - name: Уязвимость или утечка секрета
+    url: https://github.com/Nofez/observability-lab/security/advisories/new
+    about: Приватный канал. Не описывайте такое в публичном issue — см. SECURITY.md.
+  - name: Вопрос «как это устроено»
+    url: https://github.com/Nofez/observability-lab/discussions
+    about: Сначала посмотрите README (архитектура — раздел 2) и docs/adr/ — почему сделано так.

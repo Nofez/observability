@@ -1,0 +1,901 @@
+# =============================================================================
+# docker-compose.yml — основной стек Observability Lab (выполняется на [VM]).
+#
+# * Сети и тома — external: их создаёт Terraform (terraform/docker_foundation.tf),
+#   физические имена: ${STACK_PREFIX}_<имя>.
+# * Наружу публикуются ТОЛЬКО 80/443 nginx и только на ${EDGE_BIND_IP}.
+#   Порты VictoriaMetrics/VictoriaLogs/экспортеров/PostgreSQL/Alertmanager
+#   не публикуются (для отладки — docker-compose.debug.yml, только 127.0.0.1).
+# * Секреты — Docker secrets из .generated/secrets (рендерит Terraform).
+# * Версии образов закреплены здесь (единый источник, удобно для Renovate);
+#   VictoriaMetrics-компоненты обязаны иметь одинаковый тег (проверяет make lint).
+# * Профили: offline (Mailpit), tools (одноразовые утилиты для скриптов).
+# * Три сигнала: метрики (VictoriaMetrics), логи (VictoriaLogs), трейсы (VictoriaTraces);
+#   правила по метрикам — vmalert, по логам — vmalert-logs.
+# =============================================================================
+name: ${STACK_PREFIX:?STACK_PREFIX не задан - нет .env, выполните make apply}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-base: &base
+  restart: unless-stopped
+  logging: *default-logging
+  security_opt:
+    - no-new-privileges:true
+
+# Ловушка формата: слияние <<: объединяет только словари, а СПИСКИ заменяет целиком.
+# Добавить одну привилегию к унаследованному cap_drop/cap_add или одну опцию к
+# security_opt нельзя — сервису с cap_add (init-volumes, postgres) приходится брать
+# *base и повторять cap_drop рядом. Новый сервис без особых прав — <<: *common.
+x-common: &common
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  # ---------------------------------------------------------------------------
+  # Одноразовая подготовка владельцев томов под non-root UID сервисов.
+  # Меняет владельца только у "чужих" файлов, поэтому повторные запуски быстрые.
+  # ---------------------------------------------------------------------------
+  init-volumes:
+    image: alpine:3.22.2
+    <<: *base
+    restart: "no"
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    volumes:
+      - vm_data:/v/vm_data
+      - vl_data:/v/vl_data
+      - vmagent_data:/v/vmagent_data
+      - alertmanager_data:/v/alertmanager_data
+      - grafana_data:/v/grafana_data
+      - minio_data:/v/minio_data
+      - vt_data:/v/vt_data
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        fix() { find "$$1" -xdev \( ! -user "$$2" -o ! -group "$$3" \) -exec chown "$$2:$$3" {} + ; }
+        fix /v/vm_data 65534 65534
+        fix /v/vl_data 65534 65534
+        fix /v/vmagent_data 65534 65534
+        fix /v/alertmanager_data 65534 65534
+        fix /v/grafana_data 472 0
+        fix /v/minio_data 65534 65534
+        fix /v/vt_data 65534 65534
+        echo "init-volumes: ownership OK"
+    mem_limit: 64m
+    cpus: 0.25
+
+  # ---------------------------------------------------------------------------
+  # Метрики: VictoriaMetrics (TSDB) + vmagent (сбор) + vmalert (правила)
+  # ---------------------------------------------------------------------------
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.158.0
+    <<: *common
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=${VM_RETENTION:-30d}
+      - -httpListenAddr=:8428
+      - -memory.allowedPercent=60
+      - -storage.minFreeDiskSpaceBytes=1GB
+      - -vmalert.proxyURL=http://vmalert:8880
+      - -promscrape.config=/etc/victoriametrics/scrape.yml
+      - -loggerFormat=json
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - vm_data:/storage
+      - ./configs/victoriametrics/scrape.yml:/etc/victoriametrics/scrape.yml:ro
+    networks:
+      - edge
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8428/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 1g
+    cpus: 1.0
+
+  vmagent:
+    image: victoriametrics/vmagent:v1.158.0
+    <<: *common
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+      victoriametrics:
+        condition: service_healthy
+    command:
+      - -promscrape.config=/etc/vmagent/vmagent.yml
+      - -promscrape.fileSDCheckInterval=30s
+      - -promscrape.dnsSDCheckInterval=15s
+      - -remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - -remoteWrite.tmpDataPath=/vmagentdata
+      - -remoteWrite.maxDiskUsagePerURL=${VMAGENT_MAX_DISK_USAGE:-1GB}
+      # Лимиты кардинальности (README 2.8): уникальные ряды на всю отправку за час/сутки
+      # и на один target (series_limit в vmagent.yml перекрывает для отдельного job).
+      - -remoteWrite.maxHourlySeries=${VMAGENT_MAX_HOURLY_SERIES:-200000}
+      - -remoteWrite.maxDailySeries=${VMAGENT_MAX_DAILY_SERIES:-500000}
+      - -promscrape.seriesLimitPerTarget=${VMAGENT_SERIES_LIMIT_PER_TARGET:-20000}
+      - -httpListenAddr=:8429
+      - -memory.allowedPercent=60
+      - -loggerFormat=json
+    environment:
+      TZ: ${TZ:-UTC}
+      STACK_PREFIX: ${STACK_PREFIX}
+      LAB_DOMAIN: ${LAB_DOMAIN:?LAB_DOMAIN не задан}
+      ALERT_ENV: ${ALERT_ENV:-lab}
+    volumes:
+      - vmagent_data:/vmagentdata
+      - ./configs/vmagent:/etc/vmagent:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - monitoring
+      - app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8429/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m
+    cpus: 0.5
+
+  vmalert:
+    image: victoriametrics/vmalert:v1.158.0
+    <<: *common
+    user: "65534:65534"
+    read_only: true
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+      alertmanager:
+        condition: service_healthy
+    command:
+      - -rule=/etc/vmalert/rules/*.yml
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.url=http://alertmanager:9093
+      - -evaluationInterval=30s
+      # Явно, а не апстримный дефолт: на этом значении стоит модель времени
+      # обнаружения (scripts/detection-model.sh падает, если флага нет).
+      - -rule.evalDelay=30s
+      # {{ $externalURL }}/runbooks/<Алерт>.md в аннотациях -> nginx grafana.<домен>/runbooks/.
+      # Ссылка "Source" в уведомлениях открывает Grafana Explore с выражением правила.
+      - -external.url=https://grafana.${LAB_DOMAIN}
+      # Длинный аргумент: "\" в конце строки в двойных кавычках склеивает строки без пробела.
+      - "-external.alert.source=explore?schemaVersion=1&orgId=1&panes={\"a\":{\"datasource\":\"victoriametrics\",\
+          \"queries\":[{\"refId\":\"A\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"victoriametrics\"},\
+          \"expr\":{{.Expr|jsonEscape|queryEscape}}}],\"range\":{\"from\":\"now-1h\",\"to\":\"now\"}}}"
+      - -httpListenAddr=:8880
+      - -loggerFormat=json
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./configs/vmalert/rules:/etc/vmalert/rules:ro
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8880/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 128m
+    cpus: 0.25
+
+  # Второй vmalert — правила по логам (LogsQL): у vmalert один datasource на экземпляр.
+  # Результаты recording-правил и состояние алертов пишутся в VictoriaMetrics.
+  vmalert-logs:
+    image: victoriametrics/vmalert:v1.158.0
+    <<: *common
+    user: "65534:65534"
+    read_only: true
+    depends_on:
+      victorialogs:
+        condition: service_started
+      victoriametrics:
+        condition: service_healthy
+      alertmanager:
+        condition: service_healthy
+    command:
+      - -rule=/etc/vmalert/rules-logs/*.yml
+      - -rule.defaultRuleType=vlogs
+      - -rule.evalDelay=15s
+      - -datasource.url=http://victorialogs:9428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.url=http://alertmanager:9093
+      - -evaluationInterval=1m
+      - -external.url=https://grafana.${LAB_DOMAIN}
+      # Длинный аргумент: "\" в конце строки в двойных кавычках склеивает строки без пробела.
+      - "-external.alert.source=explore?schemaVersion=1&orgId=1&panes={\"a\":{\"datasource\":\"victorialogs\",\
+          \"queries\":[{\"refId\":\"A\",\"datasource\":{\"type\":\"victoriametrics-logs-datasource\",\
+          \"uid\":\"victorialogs\"},\"expr\":{{.Expr|jsonEscape|queryEscape}}}],\"range\":{\"from\":\"now-1h\",\
+          \"to\":\"now\"}}}"
+      - -httpListenAddr=:8880
+      - -loggerFormat=json
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./configs/vmalert/rules-logs:/etc/vmalert/rules-logs:ro
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8880/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 128m
+    cpus: 0.25
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    <<: *common
+    read_only: true
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+    command:
+      - --config.file=/etc/alertmanager/${ALERTMANAGER_CONFIG:-alertmanager.yml}
+      - --storage.path=/alertmanager
+      - --data.retention=120h
+      - --web.listen-address=:9093
+      - --web.external-url=https://alerts.${LAB_DOMAIN}/
+      - --web.route-prefix=/
+      - --cluster.listen-address=
+      - --log.format=json
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - alertmanager_data:/alertmanager
+      - ./configs/alertmanager:/etc/alertmanager:ro
+      # Тихие часы (time_intervals, location: Local) считаются в зоне TZ. Если в
+      # образе нет базы зон, Go молча берёт UTC и окно 22:00-08:00 сдвигается.
+      # База зон хоста (пакет tzdata, ставит vm-bootstrap.sh); проверка — make verify.
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
+    secrets:
+      - telegram_bot_token
+      - telegram_chat_id
+    networks:
+      - edge
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 128m
+    cpus: 0.25
+
+  # ---------------------------------------------------------------------------
+  # Логи: VictoriaLogs + Grafana Alloy (+ прокси Docker API с минимумом прав)
+  # ---------------------------------------------------------------------------
+  victorialogs:
+    image: victoriametrics/victoria-logs:v1.55.0
+    <<: *common
+    user: "65534:65534"
+    read_only: true
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+    command:
+      - -storageDataPath=/vlogs
+      - -retentionPeriod=${VL_RETENTION:-14d}
+      - -retention.maxDiskSpaceUsageBytes=${VL_MAX_DISK_USAGE:-8GiB}
+      - -httpListenAddr=:9428
+      - -memory.allowedPercent=60
+      - -loggerFormat=json
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - vl_data:/vlogs
+    networks:
+      - edge
+      - monitoring
+    # Образ distroless (нет shell/wget): с v1.54.0 бинарь умеет сам проверять, что
+    # процесс принимает соединения на -httpListenAddr (флаг -healthcheck).
+    healthcheck:
+      test: ["CMD", "/victoria-logs-prod", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 1g
+    cpus: 1.0
+
+  # ---------------------------------------------------------------------------
+  # Трейсы: VictoriaTraces (OTLP/HTTP от Alloy, Jaeger Query API для Grafana)
+  # ---------------------------------------------------------------------------
+  victoriatraces:
+    image: victoriametrics/victoria-traces:v0.13.0
+    <<: *common
+    user: "65534:65534"
+    read_only: true
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+    command:
+      - -storageDataPath=/vtraces
+      - -retentionPeriod=${VT_RETENTION:-7d}
+      - -retention.maxDiskSpaceUsageBytes=${VT_MAX_DISK_USAGE:-4GiB}
+      - -httpListenAddr=:10428
+      - -servicegraph.enableTask=true
+      - -memory.allowedPercent=60
+      - -loggerFormat=json
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - vt_data:/vtraces
+    networks:
+      - monitoring
+    # distroless, как и VictoriaLogs: проверка встроенным флагом -healthcheck.
+    healthcheck:
+      test: ["CMD", "/victoria-traces-prod", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 512m
+    cpus: 0.5
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    <<: *common
+    environment:
+      CONTAINERS: "1"
+      EVENTS: "1"
+      PING: "1"
+      VERSION: "1"
+      POST: "0"
+      LOG_LEVEL: warning
+      # Сети стенда без IPv6: иначе haproxy пытается слушать [::]:2375 и может не стартовать.
+      DISABLE_IPV6: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - dockerapi
+    mem_limit: 64m
+    cpus: 0.25
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    <<: *common
+    # root без capabilities: нужен для чтения journald (root:systemd-journal 0640).
+    user: "0:0"
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+      docker-socket-proxy:
+        condition: service_started
+      victorialogs:
+        condition: service_started
+      victoriatraces:
+        condition: service_started
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --stability.level=generally-available
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      TZ: ${TZ:-UTC}
+      STACK_PREFIX: ${STACK_PREFIX}
+    volumes:
+      - ./configs/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy_data:/var/lib/alloy/data
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+    # app — чтобы demo-app отправлял трейсы на alloy:4318 (OTLP/HTTP; 4317 — gRPC).
+    networks:
+      - monitoring
+      - dockerapi
+      - app
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 384m
+    cpus: 0.5
+
+  # ---------------------------------------------------------------------------
+  # Визуализация
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:12.4.3
+    <<: *common
+    user: "472:0"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/grafana
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+      victoriametrics:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-UTC}
+      GF_SERVER_DOMAIN: grafana.${LAB_DOMAIN}
+      GF_SERVER_ROOT_URL: https://grafana.${LAB_DOMAIN}/
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_SECRET_KEY__FILE: /run/secrets/grafana_secret_key
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Viewer
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 12h
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_MODE: console
+      GF_LOG_CONSOLE_FORMAT: json
+      GF_PLUGINS_PREINSTALL: victoriametrics-logs-datasource@0.34.0
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
+    secrets:
+      - grafana_admin_password
+      - grafana_secret_key
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./configs/grafana/dashboards:/var/lib/grafana-dashboards:ro
+    networks:
+      - edge
+      - monitoring
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health 2>/dev/null || curl -fsS -o /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+    mem_limit: 512m
+    cpus: 1.0
+
+  # ---------------------------------------------------------------------------
+  # Экспортеры и синтетика
+  # ---------------------------------------------------------------------------
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    <<: *common
+    read_only: true
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=${DOCKER_HOST_GATEWAY_IP:-172.17.0.1}:9100
+      - --collector.systemd
+      - --collector.systemd.unit-include=(docker|containerd|ssh|chrony|fail2ban|ufw|systemd-journald|obs-backup)\.(service|socket|timer)
+      - --collector.processes
+      - --collector.textfile.directory=/host/var/lib/node_exporter/textfile_collector
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run/credentials/.+|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($$|/)
+      - --collector.netdev.device-exclude=^(veth.*|br-.*|docker0|lo)$$
+    volumes:
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+        bind:
+          propagation: rslave
+      - /run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://${DOCKER_HOST_GATEWAY_IP:-172.17.0.1}:9100/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 64m
+    cpus: 0.25
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    <<: *base
+    # Осознанное исключение: cAdvisor требует privileged для чтения cgroups/devices.
+    privileged: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    devices:
+      - /dev/kmsg
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --max_housekeeping_interval=60s
+      - --store_container_labels=false
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks:
+      - monitoring
+    mem_limit: 256m
+    cpus: 0.5
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.30.0
+    <<: *common
+    read_only: true
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+      - --web.listen-address=:9115
+      - --log.format=json
+    volumes:
+      - ./configs/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - ./.generated/tls/ca.crt:/etc/blackbox/ca.crt:ro
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - edge
+      - monitoring
+      - app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9115/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 64m
+    cpus: 0.25
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.19.0
+    <<: *common
+    read_only: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATA_SOURCE_URI: postgres:5432/demo?sslmode=disable
+      DATA_SOURCE_USER: postgres_exporter
+      DATA_SOURCE_PASS_FILE: /run/secrets/pg_exporter_password
+    command:
+      - --web.listen-address=:9187
+      - --log.format=json
+    secrets:
+      - pg_exporter_password
+    networks:
+      - app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9187/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 64m
+    cpus: 0.25
+
+  # ---------------------------------------------------------------------------
+  # Демо-нагрузка: FastAPI + PostgreSQL + генератор трафика
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:17.9-alpine
+    <<: *base
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    environment:
+      TZ: ${TZ:-UTC}
+      POSTGRES_USER: postgres
+      POSTGRES_DB: demo
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - log_lock_waits=on
+    secrets:
+      - postgres_superuser_password
+      - app_db_password
+      - pg_exporter_password
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./app/initdb/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ./app/init.sql:/docker-entrypoint-initdb.d/20-init.sql:ro
+    networks:
+      - app
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d demo -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 512m
+    cpus: 1.0
+
+  demo-app:
+    build:
+      context: ./app
+      args:
+        APP_VERSION: ${DEMO_APP_VERSION:-1.0.0}
+    image: ${STACK_PREFIX}-demo-app:${DEMO_APP_VERSION:-1.0.0}
+    <<: *common
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-UTC}
+      APP_VERSION: ${DEMO_APP_VERSION:-1.0.0}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: demo
+      DATABASE_USER: app
+      DATABASE_PASSWORD_FILE: /run/secrets/app_db_password
+      LOG_LEVEL: INFO
+      # OpenTelemetry SDK (стандартные переменные): трейсы -> Alloy -> VictoriaTraces.
+      OTEL_SERVICE_NAME: demo-app
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${ALERT_ENV:-lab}
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLE_RATIO:-1.0}
+      OTEL_SDK_DISABLED: "false"
+    secrets:
+      - app_db_password
+    networks:
+      - edge
+      - app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m
+    cpus: 1.0
+
+  traffic-gen:
+    image: curlimages/curl:8.14.1
+    <<: *common
+    read_only: true
+    depends_on:
+      demo-app:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/opt/traffic-gen.sh"]
+    environment:
+      BASE_URL: http://demo-app:8000
+      TRAFFIC_RPS: ${TRAFFIC_RPS:-5}
+    volumes:
+      - ./scripts/traffic-gen.sh:/opt/traffic-gen.sh:ro
+    networks:
+      - app
+    mem_limit: 64m
+    cpus: 0.25
+
+  # ---------------------------------------------------------------------------
+  # Edge: nginx (TLS от локального CA, Basic Auth, allowlist, rate limit)
+  # ---------------------------------------------------------------------------
+  nginx:
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine
+    <<: *common
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /etc/nginx/conf.d
+      - /var/cache/nginx
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN:?LAB_DOMAIN не задан}
+      NGINX_RATE_LIMIT_RPS: ${NGINX_RATE_LIMIT_RPS:-20}
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx/conf.d
+    ports:
+      - "${EDGE_BIND_IP:?EDGE_BIND_IP не задан}:80:80"
+      - "${EDGE_BIND_IP:?EDGE_BIND_IP не задан}:443:443"
+    volumes:
+      - ./configs/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./configs/nginx/templates:/etc/nginx/templates:ro
+      - ./configs/nginx/snippets:/etc/nginx/snippets:ro
+      - ./.generated/tls:/etc/nginx/tls:ro
+      - ./.generated/nginx:/etc/nginx/lab:ro
+      - ./docs/runbooks:/usr/share/nginx/runbooks:ro
+    networks:
+      edge:
+        aliases:
+          - grafana.${LAB_DOMAIN}
+          - app.${LAB_DOMAIN}
+          - alerts.${LAB_DOMAIN}
+          - vm.${LAB_DOMAIN}
+          - logs.${LAB_DOMAIN}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 128m
+    cpus: 0.5
+
+  # ---------------------------------------------------------------------------
+  # Профиль offline: локальный приёмник уведомлений (SMTP + Web UI + API)
+  # ---------------------------------------------------------------------------
+  mailpit:
+    image: axllent/mailpit:v1.30.0
+    profiles: ["offline"]
+    <<: *common
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+    environment:
+      TZ: ${TZ:-UTC}
+      MP_WEBROOT: mailpit
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "2000"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    networks:
+      - edge
+      - monitoring
+    mem_limit: 128m
+    cpus: 0.25
+
+  # ---------------------------------------------------------------------------
+  # Профиль tools: одноразовые утилиты (docker compose run --rm <service> <аргументы>)
+  # Используются scripts/backup.sh, restore.sh, verify.sh, chaos-test.sh.
+  # ---------------------------------------------------------------------------
+  vmbackup:
+    image: victoriametrics/vmbackup:v1.158.0
+    profiles: ["tools"]
+    user: "65534:65534"
+    restart: "no"
+    logging: *default-logging
+    networks:
+      - monitoring
+    volumes:
+      - vm_data:/storage:ro
+      - ${BACKUP_ROOT:-/var/backups/obs-lab}:/backups
+
+  vmrestore:
+    image: victoriametrics/vmrestore:v1.158.0
+    profiles: ["tools"]
+    user: "65534:65534"
+    restart: "no"
+    logging: *default-logging
+    network_mode: none
+    volumes:
+      - vm_data:/storage
+      - ${BACKUP_ROOT:-/var/backups/obs-lab}:/backups:ro
+
+  toolbox:
+    image: curlimages/curl:8.14.1
+    profiles: ["tools"]
+    restart: "no"
+    logging: *default-logging
+    entrypoint: ["curl"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - edge
+      - monitoring
+      - app
+    volumes:
+      - ./.generated/tls/ca.crt:/etc/obs-lab/ca.crt:ro
+
+  voltool:
+    image: alpine:3.22.2
+    profiles: ["tools"]
+    restart: "no"
+    logging: *default-logging
+    network_mode: none
+    entrypoint: ["/bin/sh", "-c"]
+    volumes:
+      - grafana_data:/vol/grafana_data
+      - alertmanager_data:/vol/alertmanager_data
+      - ${BACKUP_ROOT:-/var/backups/obs-lab}:/backups
+
+secrets:
+  grafana_admin_password:
+    file: ./.generated/secrets/grafana_admin_password
+  grafana_secret_key:
+    file: ./.generated/secrets/grafana_secret_key
+  postgres_superuser_password:
+    file: ./.generated/secrets/postgres_superuser_password
+  app_db_password:
+    file: ./.generated/secrets/app_db_password
+  pg_exporter_password:
+    file: ./.generated/secrets/pg_exporter_password
+  telegram_bot_token:
+    file: ./.generated/secrets/telegram_bot_token
+  telegram_chat_id:
+    file: ./.generated/secrets/telegram_chat_id
+  minio_root_password:
+    file: ./.generated/secrets/minio_root_password
+
+networks:
+  edge:
+    name: ${STACK_PREFIX}_edge
+    external: true
+  monitoring:
+    name: ${STACK_PREFIX}_monitoring
+    external: true
+  app:
+    name: ${STACK_PREFIX}_app
+    external: true
+  dockerapi:
+    name: ${STACK_PREFIX}_dockerapi
+    external: true
+
+volumes:
+  vm_data:
+    name: ${STACK_PREFIX}_vm_data
+    external: true
+  vl_data:
+    name: ${STACK_PREFIX}_vl_data
+    external: true
+  vmagent_data:
+    name: ${STACK_PREFIX}_vmagent_data
+    external: true
+  pg_data:
+    name: ${STACK_PREFIX}_pg_data
+    external: true
+  grafana_data:
+    name: ${STACK_PREFIX}_grafana_data
+    external: true
+  alertmanager_data:
+    name: ${STACK_PREFIX}_alertmanager_data
+    external: true
+  alloy_data:
+    name: ${STACK_PREFIX}_alloy_data
+    external: true
+  minio_data:
+    name: ${STACK_PREFIX}_minio_data
+    external: true
+  vt_data:
+    name: ${STACK_PREFIX}_vt_data
+    external: true

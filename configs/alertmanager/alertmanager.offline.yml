@@ -1,0 +1,130 @@
+# =============================================================================
+# alertmanager.offline.yml — полностью офлайн-режим (ALERTMANAGER_CONFIG=
+# alertmanager.offline.yml, профиль Compose "offline"). Уведомления уходят по
+# SMTP в локальный Mailpit; просмотр: https://alerts.<домен>/mailpit/
+# Маршрутизация и inhibit_rules — те же, что в режиме telegram.
+# =============================================================================
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: "mailpit:1025"
+  # Адреса офлайн-режима не зависят от LAB_DOMAIN: Mailpit принимает любые, а зона
+  # .invalid зарезервирована (RFC 2606) — даже при ошибочном smarthost письмо наружу не уйдёт.
+  smtp_from: "alertmanager@obs-lab.invalid"
+  smtp_hello: "alertmanager.obs-lab.invalid"
+  smtp_require_tls: false
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: mail-warning
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: blackhole
+      matchers:
+        - alertname=~"Watchdog|LogsWatchdog"
+
+    - receiver: mail-warning
+      matchers:
+        - alertname="ChaosE2ETest"
+      group_by: ["alertname", "test_id"]
+      group_wait: 5s
+      group_interval: 15s
+      repeat_interval: 1h
+
+    - receiver: mail-critical
+      matchers:
+        - severity="critical"
+      group_wait: 10s
+      group_interval: 2m
+      repeat_interval: 1h
+
+    - receiver: mail-warning
+      matchers:
+        - severity="warning"
+
+    # info не будит ночью и в выходные (mute_time_intervals): алерты копятся
+    # и уходят после окончания тихих часов, если всё ещё активны.
+    - receiver: mail-info
+      matchers:
+        - severity="info"
+      group_interval: 15m
+      repeat_interval: 24h
+      mute_time_intervals:
+        - quiet-hours
+
+# Тихие часы по локальному времени контейнера Alertmanager (переменная TZ из .env;
+# если в образе нет данных о зоне TZ, Go использует UTC — см. README, Troubleshooting).
+time_intervals:
+  - name: quiet-hours
+    time_intervals:
+      - times:
+          - start_time: "22:00"
+            end_time: "24:00"
+          - start_time: "00:00"
+            end_time: "08:00"
+        location: Local
+      - weekdays: ["saturday", "sunday"]
+        location: Local
+
+inhibit_rules:
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity=~"warning|info"
+    equal: ["alertname", "instance", "service", "mountpoint"]
+
+  - source_matchers:
+      - alertname="DemoAppDown"
+    target_matchers:
+      - service="demo-app"
+      - alertname!="DemoAppDown"
+
+  - source_matchers:
+      - alertname="PostgresDown"
+    target_matchers:
+      - alertname=~"DemoAppDbUnhealthy|DemoAppHigh5xxRate|DemoAppHighLatencyP95|PostgresTooManyConnections|PostgresLowCacheHitRatio"
+
+  - source_matchers:
+      - alertname="HostExporterDown"
+    target_matchers:
+      - alertname=~"Host.+"
+      - alertname!="HostExporterDown"
+
+  - source_matchers:
+      - alertname="InternetEgressDown"
+    target_matchers:
+      - alertname=~"ExternalEndpointUnreachable|ExternalDnsProbeFailed"
+
+receivers:
+  - name: blackhole
+
+  - name: mail-critical
+    email_configs:
+      - to: "oncall-critical@obs-lab.invalid"
+        send_resolved: true
+        headers:
+          Subject: '{{ template "email.obs.subject" . }}'
+        html: '{{ template "email.obs.html" . }}'
+        text: '{{ template "email.obs.text" . }}'
+
+  - name: mail-warning
+    email_configs:
+      - to: "oncall-warning@obs-lab.invalid"
+        send_resolved: true
+        headers:
+          Subject: '{{ template "email.obs.subject" . }}'
+        html: '{{ template "email.obs.html" . }}'
+        text: '{{ template "email.obs.text" . }}'
+
+  - name: mail-info
+    email_configs:
+      - to: "oncall-info@obs-lab.invalid"
+        send_resolved: true
+        headers:
+          Subject: '{{ template "email.obs.subject" . }}'
+        html: '{{ template "email.obs.html" . }}'
+        text: '{{ template "email.obs.text" . }}'

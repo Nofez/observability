@@ -1,0 +1,97 @@
+# =============================================================================
+# tests/vmalert/measurement.test.yml — наблюдаемость, которая измеряет себя:
+# алерты по textfile-метрикам замеров времени обнаружения (scripts/lib/detection.sh)
+# и покрытия правил тестами (scripts/alert-coverage.sh). README 2.9, ADR-0010.
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/alerts-selfmon.yml
+
+evaluation_interval: 1m
+
+tests:
+  # errors уложился в бюджет (250 из 360 с), latency — нет (610 из 540 с):
+  # алерт только по latency; метка алерта в метриках — alert (alertname занята правилом).
+  - name: уведомление дольше бюджета -> DetectionLatencyBudgetExceeded только для latency
+    interval: 1m
+    input_series:
+      - series: 'obs_detection_latency_seconds{job="node", instance="host", scenario="errors", alert="DemoAppHigh5xxRate", stage="notified"}'
+        values: "250x5"
+      - series: 'obs_detection_budget_seconds{job="node", instance="host", scenario="errors", alert="DemoAppHigh5xxRate"}'
+        values: "360x5"
+      - series: 'obs_detection_latency_seconds{job="node", instance="host", scenario="latency", alert="DemoAppHighLatencyP95", stage="notified"}'
+        values: "610x5"
+      - series: 'obs_detection_budget_seconds{job="node", instance="host", scenario="latency", alert="DemoAppHighLatencyP95"}'
+        values: "540x5"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-measurement
+        alertname: DetectionLatencyBudgetExceeded
+        exp_alerts:
+          - exp_labels:
+              scenario: latency
+              alert: DemoAppHighLatencyP95
+              severity: warning
+              service: observability
+            exp_annotations:
+              summary: 'Сценарий latency: уведомление DemoAppHighLatencyP95 пришло через 10m 10s — дольше бюджета'
+              description: 'Последний замер времени обнаружения вышел за бюджет tests/e2e/scenarios.txt. Этап с превышением и его ручка конфигурации — в выводе сценария и в make detection-report.'
+              runbook: 'make detection-report; ./scripts/detection-model.sh --alert DemoAppHighLatencyP95'
+              runbook_url: 'https://grafana.lab.test/runbooks/DetectionLatencyBudgetExceeded.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # cpu: алерт так и не сработал (detected=0) -> DetectionScenarioMissed; app-down сработал.
+  # Перемерили cpu успешно (detected=1 с 6-й минуты) -> алерт гаснет.
+  - name: сценарий не поднял алерт -> DetectionScenarioMissed, после успешного прогона гаснет
+    interval: 1m
+    input_series:
+      - series: 'obs_detection_detected{job="node", instance="host", scenario="cpu", alert="HostHighCpuUsage"}'
+        values: "0x5 1x5"
+      - series: 'obs_detection_detected{job="node", instance="host", scenario="app-down", alert="DemoAppDown"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-measurement
+        alertname: DetectionScenarioMissed
+        exp_alerts:
+          - exp_labels:
+              scenario: cpu
+              alert: HostHighCpuUsage
+              severity: warning
+              service: observability
+            exp_annotations:
+              summary: 'Сценарий cpu: алерт HostHighCpuUsage не сработал'
+              description: 'Chaos-сценарий внёс сбой, но ожидаемый алерт не дошёл до firing за время прогона: этот режим отказа стенд сейчас не видит.'
+              runbook: 'make detection-report; повторите ./scripts/chaos-test.sh cpu; проверьте правило и цель scrape'
+              runbook_url: 'https://grafana.lab.test/runbooks/DetectionScenarioMissed.md'
+              dashboard_uid: 'obs-lab-overview'
+      - eval_time: 8m
+        groupname: obs-selfmon-measurement
+        alertname: DetectionScenarioMissed
+        exp_alerts: []
+
+  # На стенд выкатили правила с покрытием 30 % при пороге 40 % -> info; при 45 % — тихо.
+  - name: покрытие правил ниже порога -> AlertCoverageBelowThreshold info
+    interval: 1m
+    input_series:
+      - series: 'obs_alert_coverage_ratio{job="node", instance="host", level="unit"}'
+        values: "0.3x5 0.45x5"
+      - series: 'obs_alert_coverage_min_ratio{job="node", instance="host", level="unit"}'
+        values: "0.4x10"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-measurement
+        alertname: AlertCoverageBelowThreshold
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              service: observability
+            exp_annotations:
+              summary: 'Покрытие правил unit-тестами 30% — ниже порога'
+              description: 'На стенд выкатили правила, покрытие которых тестами ниже порога tests/alert-coverage.min: такой MR не прошёл бы make lint.'
+              runbook: './scripts/alert-coverage.sh; допишите tests/vmalert/*.test.yml'
+              runbook_url: 'https://grafana.lab.test/runbooks/AlertCoverageBelowThreshold.md'
+              dashboard_uid: 'obs-lab-overview'
+      - eval_time: 8m
+        groupname: obs-selfmon-measurement
+        alertname: AlertCoverageBelowThreshold
+        exp_alerts: []

@@ -1,0 +1,22 @@
+# =============================================================================
+# .gitattributes — как git и GitHub/GitLab показывают файлы проекта.
+# =============================================================================
+# Сгенерированный документ со всеми листингами (scripts/readme-sync.sh):
+# в ревью свёрнут, `git diff` показывает только факт изменения
+# (полный дифф: git diff --text -- docs/LISTINGS.md).
+docs/LISTINGS.md linguist-generated=true -diff
+
+# YAML: заголовок ханка диффа показывает сервис Compose, алерт/record, scrape job,
+# receiver или тест, к которому относится правка (`@@ ... @@   victoriametrics:`),
+# а не случайную строку выше. Регулярное выражение драйвера `yaml` git хранит в
+# конфиге, а не здесь: один раз выполните `make git-setup`.
+*.yml  diff=yaml
+*.yaml diff=yaml
+
+# Скрипты и конфиги — всегда LF (bash и nginx не любят CRLF из Windows-редакторов).
+*.sh          text eol=lf
+*.alloy       text eol=lf
+*.conf        text eol=lf
+*.template    text eol=lf
+*.tmpl        text eol=lf
+Makefile      text eol=lf

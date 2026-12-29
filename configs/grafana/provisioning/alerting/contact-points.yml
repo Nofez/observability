@@ -1,0 +1,25 @@
+# =============================================================================
+# Grafana Alerting as code: контактная точка и политика уведомлений.
+# Основной алертинг стенда — vmalert -> Alertmanager. Если кто-то создаст
+# Grafana-managed алерт в UI, он тоже уйдёт в тот же Alertmanager (и дальше
+# по тем же маршрутам: Telegram или Mailpit) — единая точка доставки.
+# =============================================================================
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: obs-lab-alertmanager
+    receivers:
+      - uid: obs-lab-alertmanager
+        type: prometheus-alertmanager
+        settings:
+          url: http://alertmanager:9093
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: obs-lab-alertmanager
+    group_by: ["grafana_folder", "alertname"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

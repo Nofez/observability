@@ -1,0 +1,199 @@
+# =============================================================================
+# tests/vmalert/postgres.test.yml — unit-тесты правил (vmalert-tool unittest, make test).
+# Ряды recording rules подаются напрямую: recording.yml здесь не подключён.
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/alerts-postgres.yml
+
+evaluation_interval: 1m
+
+tests:
+
+  # pg_up=0 дольше for: 1m.
+  - name: PostgreSQL недоступен экспортеру -> PostgresDown critical
+    interval: 1m
+    input_series:
+      - series: 'pg_up{job="postgres", instance="postgres-exporter:9187"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-postgres
+        alertname: PostgresDown
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-postgres
+        alertname: PostgresDown
+        exp_alerts:
+          - exp_labels:
+              job: postgres
+              instance: postgres-exporter:9187
+              severity: critical
+            exp_annotations:
+              summary: 'PostgreSQL недоступен для экспортера'
+              description: 'pg_up=0: экспортер не может подключиться к БД demo.'
+              runbook: 'docker compose ps postgres; docker compose logs --tail=100 postgres'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresDown.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # up{job="postgres"}=0 дольше for: 2m; сам PostgreSQL может работать.
+  - name: экспортер не отвечает -> PostgresExporterDown warning
+    interval: 1m
+    input_series:
+      - series: 'up{job="postgres", instance="postgres-exporter:9187"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-postgres
+        alertname: PostgresExporterDown
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-postgres
+        alertname: PostgresExporterDown
+        exp_alerts:
+          - exp_labels:
+              job: postgres
+              instance: postgres-exporter:9187
+              severity: warning
+            exp_annotations:
+              summary: 'postgres_exporter недоступен'
+              description: 'Нет метрик PostgreSQL 2 минуты (сам PostgreSQL может работать).'
+              runbook: 'docker compose logs --tail=100 postgres-exporter'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresExporterDown.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # Доля от max_connections выше 0.8 дольше for: 5m.
+  - name: 85 % подключений -> PostgresTooManyConnections warning
+    interval: 1m
+    input_series:
+      - series: 'instance:pg_connections_used:ratio{job="postgres", instance="postgres-exporter:9187"}'
+        values: "0.85x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-postgres
+        alertname: PostgresTooManyConnections
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-postgres
+        alertname: PostgresTooManyConnections
+        exp_alerts:
+          - exp_labels:
+              job: postgres
+              instance: postgres-exporter:9187
+              severity: warning
+            exp_annotations:
+              summary: 'Подключений к PostgreSQL 85% от max_connections'
+              description: 'Риск отказа в новых подключениях.'
+              runbook: 'make psql -> SELECT state, count(*) FROM pg_stat_activity GROUP BY 1;'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresTooManyConnections.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # Счётчик deadlock-ов вырос на 2: increase за 10m = 2, for: 0m.
+  - name: deadlock в БД demo -> PostgresDeadlocksDetected warning
+    interval: 1m
+    input_series:
+      - series: 'pg_stat_database_deadlocks{job="postgres", instance="postgres-exporter:9187", datname="demo"}'
+        values: "0x5 2x10"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: obs-postgres
+        alertname: PostgresDeadlocksDetected
+        exp_alerts: []
+      - eval_time: 8m
+        groupname: obs-postgres
+        alertname: PostgresDeadlocksDetected
+        exp_alerts:
+          - exp_labels:
+              job: postgres
+              instance: postgres-exporter:9187
+              datname: demo
+              severity: warning
+            exp_annotations:
+              summary: 'Взаимоблокировки в БД demo: 2 за 10 минут'
+              description: 'PostgreSQL обнаружил deadlock-и.'
+              runbook: 'docker compose logs postgres | grep -i deadlock'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresDeadlocksDetected.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # Ряд recording rule подаётся напрямую (0.8 < 0.9); блоков 3000+600 в минуту = 60/с > 50; for: 15m.
+  - name: cache hit 80% под нагрузкой -> PostgresLowCacheHitRatio warning
+    interval: 1m
+    input_series:
+      - series: 'datname:pg_cache_hit:ratio_rate5m{datname="demo"}'
+        values: "0.8x30"
+      - series: 'pg_stat_database_blks_hit{job="postgres", instance="postgres-exporter:9187", datname="demo"}'
+        values: "0+3000x30"
+      - series: 'pg_stat_database_blks_read{job="postgres", instance="postgres-exporter:9187", datname="demo"}'
+        values: "0+600x30"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: obs-postgres
+        alertname: PostgresLowCacheHitRatio
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: obs-postgres
+        alertname: PostgresLowCacheHitRatio
+        exp_alerts:
+          - exp_labels:
+              datname: demo
+              severity: warning
+            exp_annotations:
+              summary: 'Cache hit ratio БД demo 80%'
+              description: 'Много чтений с диска — мал shared_buffers или неэффективные запросы.'
+              runbook: 'Проверьте shared_buffers и тяжёлые запросы (log_min_duration_statement=500ms)'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresLowCacheHitRatio.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # pg_stat_activity_max_tx_duration = 600 > 300; for: 2m.
+  - name: транзакция висит 10 минут -> PostgresLongRunningTransaction warning
+    interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_max_tx_duration{job="postgres", instance="postgres-exporter:9187", datname="demo", state="idle in transaction"}'
+        values: "600x10"
+    alert_rule_test:
+      - eval_time: 1m
+        groupname: obs-postgres
+        alertname: PostgresLongRunningTransaction
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: obs-postgres
+        alertname: PostgresLongRunningTransaction
+        exp_alerts:
+          - exp_labels:
+              job: postgres
+              instance: postgres-exporter:9187
+              datname: demo
+              state: 'idle in transaction'
+              severity: warning
+            exp_annotations:
+              summary: 'Транзакция в БД demo длится 10m 0s'
+              description: 'Долгие транзакции держат блокировки и мешают autovacuum.'
+              runbook: 'make psql -> SELECT pid, now()-xact_start, query FROM pg_stat_activity ORDER BY 2 DESC NULLS LAST LIMIT 5;'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresLongRunningTransaction.md'
+              dashboard_uid: 'obs-demo-red'
+
+  # rollback +20/мин, commit +80/мин: доля 0.2 > 0.1; for: 10m.
+  - name: 20% транзакций откатываются -> PostgresHighRollbackRatio warning
+    interval: 1m
+    input_series:
+      - series: 'pg_stat_database_xact_rollback{job="postgres", instance="postgres-exporter:9187", datname="demo"}'
+        values: "0+20x25"
+      - series: 'pg_stat_database_xact_commit{job="postgres", instance="postgres-exporter:9187", datname="demo"}'
+        values: "0+80x25"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-postgres
+        alertname: PostgresHighRollbackRatio
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: obs-postgres
+        alertname: PostgresHighRollbackRatio
+        exp_alerts:
+          - exp_labels:
+              datname: demo
+              severity: warning
+            exp_annotations:
+              summary: 'Доля откатов транзакций в БД demo 20%'
+              description: 'Приложение часто откатывает транзакции (ошибки, конфликты).'
+              runbook: 'Ищите ошибки БД в логах demo-app: {service="demo-app"} level:=error'
+              runbook_url: 'https://grafana.lab.test/runbooks/PostgresHighRollbackRatio.md'
+              dashboard_uid: 'obs-logs-explorer'

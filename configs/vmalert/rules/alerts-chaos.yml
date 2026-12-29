@@ -1,0 +1,23 @@
+# =============================================================================
+# alerts-chaos.yml — синтетический алерт для сквозной проверки доставки:
+#   scripts/chaos-test.sh alert-e2e записывает в VictoriaMetrics ряд
+#   obs_chaos_e2e_trigger{test_id="e2e-<unix_ts>"} = 1 (import API), алерт срабатывает,
+#   затем записывается 0 -> vmalert отправляет resolved.
+# В Alertmanager для него отдельный маршрут с короткими таймингами.
+# =============================================================================
+groups:
+  - name: obs-chaos-e2e
+    interval: 15s
+    rules:
+      - alert: ChaosE2ETest
+        expr: max by (test_id) (last_over_time(obs_chaos_e2e_trigger[1m])) > 0
+        for: 0s
+        labels:
+          severity: warning
+          chaos: "true"
+        annotations:
+          summary: "Сквозной тест доставки алертов (test_id={{ $labels.test_id }})"
+          description: "Сгенерирован scripts/chaos-test.sh alert-e2e. Ожидается FIRING, затем RESOLVED."
+          runbook: "Ничего делать не нужно — это тест."
+          runbook_url: "{{ $externalURL }}/runbooks/ChaosE2ETest.md"
+          dashboard_uid: obs-lab-overview

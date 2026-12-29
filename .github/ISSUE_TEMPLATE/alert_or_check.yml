@@ -1,0 +1,38 @@
+name: Новый алерт или проверка
+description: Предложить алерт, статическую проверку или закрыть слепую зону
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Реестр `docs/blind-spots.md` — это и есть
+        дорожная карта проекта: строки ❌ и ⚠️ ждут, чтобы их закрыли.
+  - type: textarea
+    id: failure_mode
+    attributes:
+      label: Какой режим отказа не виден
+      description: Что должно сломаться, чтобы это понадобилось
+    validations:
+      required: true
+  - type: input
+    id: registry_row
+    attributes:
+      label: Строка в реестре слепых зон
+      description: Если это уже известная строка — процитируйте её, иначе напишите «новая»
+      placeholder: "Healthcheck падает, процесс жив | ❌"
+  - type: textarea
+    id: signal
+    attributes:
+      label: По какому сигналу это видно
+      description: Метрика, запрос LogsQL, поле лога. Если метрики нет — так и напишите.
+      render: text
+  - type: checkboxes
+    id: cost
+    attributes:
+      label: Что правка за собой потянет
+      description: Чеклист из CONTRIBUTING.md — отметьте, что уже продумано
+      options:
+        - label: Выражение, из которого выводится job (иначе — запись в `ci/detection-jobs.txt`)
+        - label: Runbook `docs/runbooks/<Алерт>.md`
+        - label: Unit-тест (и не на `time()` — см. CONTRIBUTING.md)
+        - label: Новых измерений меток не добавляет, либо они обоснованы

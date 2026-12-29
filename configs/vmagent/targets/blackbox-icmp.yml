@@ -1,0 +1,11 @@
+# file_sd: ICMP-пробы (модуль icmp_ping).
+# scope=external — проверка выхода в интернет через NAT (в офлайне ожидаемо падает,
+# алерт InternetEgressDown имеет severity=info).
+- targets: ["host.docker.internal"]
+  labels:
+    service: vm-host
+    scope: internal
+- targets: ["1.1.1.1"]
+  labels:
+    service: internet-egress
+    scope: external

@@ -1,0 +1,39 @@
+# =============================================================================
+# .gitleaks.toml — поиск секретов (make lint -> scripts/lint.sh secrets, CI job gitleaks).
+# Базовые правила gitleaks + исключения стенда. Каждое исключение обосновано:
+# расширять список можно только так же — с описанием, почему это НЕ секрет.
+# Точечно подавить строку: комментарий "gitleaks:allow" в конце строки.
+# =============================================================================
+title = "observability-lab"
+
+[extend]
+useDefault = true
+
+# Файлы вне git (.gitignore), где настоящие секреты живут по замыслу:
+# их генерирует Terraform или заполняет пользователь. В режиме `gitleaks git`
+# (CI) этих файлов нет вовсе; в режиме `gitleaks dir` (локально) — пропускаются.
+[[allowlists]]
+description = "Сгенерированные и пользовательские файлы вне git"
+paths = [
+  '''(^|/)\.generated/''',
+  '''(^|/)terraform/\.terraform/''',
+  '''(^|/)terraform/[^/]*\.tfstate''',
+  '''(^|/)terraform/terraform\.tfvars$''',
+  '''(^|/)backups/''',
+  '''(^|/)\.ci-tmp/''',
+  '''(^|/)\.trivycache/''',
+  '''(^|/)make\.env$''',
+  '''(^|/)\.env$''',
+]
+
+# Значения, похожие на секрет только формально: плейсхолдеры примеров, ссылки
+# Terraform на ресурсы и пути к Docker secrets (сами секреты в репозиторий не попадают).
+[[allowlists]]
+description = "Плейсхолдеры, ссылки Terraform и пути к файлам секретов"
+regexTarget = "secret"
+regexes = [
+  '''CHANGE_ME[A-Z0-9_]*''',
+  '''^(random_password|var|local|tls_[a-z_]+|local_[a-z_]+|local_sensitive_file)\.[a-zA-Z0-9_.\[\]"]+$''',
+  '''^/run/secrets/[a-z_]+$''',
+  '''^\./\.generated/secrets/[a-z_]+$''',
+]

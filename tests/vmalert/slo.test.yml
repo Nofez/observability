@@ -1,0 +1,122 @@
+# =============================================================================
+# tests/vmalert/slo.test.yml — unit-тесты SLO (configs/vmalert/rules/slo-demo-app.yml):
+# фильтр маршрутов SLI, "or vector(0)" без ошибок, цели и burn-rate алерты.
+# Доли подобраны двоично-точными (0.25, 0.5), чтобы значения сравнивались без
+# погрешности, а humanizePercentage давал ровно "25%" / "50%".
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/slo-demo-app.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Items API: 45 успешных + 15 ошибок 503 в минуту = 25% плохих событий.
+  # /api/slow с 500 не входит в SLI — его огромная доля ошибок не должна влиять.
+  - name: 25% 5xx в Items API -> page и ticket алерты доступности
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="demo-app", route="/api/items", method="GET", status="200"}'
+        values: "0+45x40"
+      - series: 'http_requests_total{job="demo-app", route="/api/items/{item_id}", method="GET", status="503"}'
+        values: "0+15x40"
+      - series: 'http_requests_total{job="demo-app", route="/api/slow", method="GET", status="500"}'
+        values: "0+600x40"
+    metricsql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="demo-app-availability"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="demo-app-availability"}'
+            value: 0.25
+      - expr: slo:sli_error:ratio_rate1h{slo="demo-app-availability"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{slo="demo-app-availability"}'
+            value: 0.25
+      - expr: slo:objective:ratio
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:objective:ratio{slo="demo-app-availability"}'
+            value: 0.995
+          - labels: 'slo:objective:ratio{slo="demo-app-latency"}'
+            value: 0.99
+    alert_rule_test:
+      - eval_time: 30m
+        groupname: obs-slo-alerts
+        alertname: SLOErrorBudgetBurnPage
+        exp_alerts:
+          - exp_labels:
+              slo: demo-app-availability
+              severity: critical
+              service: demo-app
+            exp_annotations:
+              summary: 'SLO demo-app-availability: быстрое сжигание error budget'
+              description: 'Доля плохих событий 25%: при таком темпе бюджет на 30 дней закончится за часы-дни.'
+              runbook: 'Дашборд Demo App SLO; затем Demo App RED и Logs Explorer: {service="demo-app"} detected_level:=error'
+              runbook_url: 'https://grafana.lab.test/runbooks/SLOErrorBudgetBurnPage.md'
+              dashboard_uid: 'obs-demo-slo'
+      - eval_time: 30m
+        groupname: obs-slo-alerts
+        alertname: SLOErrorBudgetBurnTicket
+        exp_alerts:
+          - exp_labels:
+              slo: demo-app-availability
+              severity: warning
+              service: demo-app
+            exp_annotations:
+              summary: 'SLO demo-app-availability: медленное сжигание error budget'
+              description: 'Доля плохих событий 25% выше допустимой: бюджет будет исчерпан раньше конца 30-дневного окна.'
+              runbook: 'Не срочно: заведите задачу, найдите источник ошибок/задержек на дашборде Demo App SLO'
+              runbook_url: 'https://grafana.lab.test/runbooks/SLOErrorBudgetBurnTicket.md'
+              dashboard_uid: 'obs-demo-slo'
+
+  # Ни одного 5xx: ряда ошибок нет вовсе, "or vector(0)" даёт долю 0, алерты молчат.
+  - name: без ошибок SLI = 0 и burn-алерты не горят
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="demo-app", route="/api/items", method="GET", status="200"}'
+        values: "0+60x40"
+    metricsql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{slo="demo-app-availability"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{slo="demo-app-availability"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 30m
+        groupname: obs-slo-alerts
+        alertname: SLOErrorBudgetBurnPage
+        exp_alerts: []
+      - eval_time: 30m
+        groupname: obs-slo-alerts
+        alertname: SLOErrorBudgetBurnTicket
+        exp_alerts: []
+
+  # Половина запросов Items API медленнее 250 мс: горит page по SLO задержки.
+  - name: 50% медленных запросов -> page алерт задержки
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="demo-app", route="/api/items", method="GET", le="0.25"}'
+        values: "0+30x40"
+      - series: 'http_request_duration_seconds_count{job="demo-app", route="/api/items", method="GET"}'
+        values: "0+60x40"
+    metricsql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="demo-app-latency"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="demo-app-latency"}'
+            value: 0.5
+    alert_rule_test:
+      - eval_time: 30m
+        groupname: obs-slo-alerts
+        alertname: SLOErrorBudgetBurnPage
+        exp_alerts:
+          - exp_labels:
+              slo: demo-app-latency
+              severity: critical
+              service: demo-app
+            exp_annotations:
+              summary: 'SLO demo-app-latency: быстрое сжигание error budget'
+              description: 'Доля плохих событий 50%: при таком темпе бюджет на 30 дней закончится за часы-дни.'
+              runbook: 'Дашборд Demo App SLO; затем Demo App RED и Logs Explorer: {service="demo-app"} detected_level:=error'
+              runbook_url: 'https://grafana.lab.test/runbooks/SLOErrorBudgetBurnPage.md'
+              dashboard_uid: 'obs-demo-slo'

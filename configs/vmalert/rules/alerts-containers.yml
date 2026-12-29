@@ -1,0 +1,58 @@
+# =============================================================================
+# alerts-containers.yml — контейнеры (cAdvisor): лимиты, троттлинг, OOM, рестарты.
+# Метка service = имя сервиса Compose (см. metric_relabel_configs job cadvisor).
+# =============================================================================
+groups:
+  - name: obs-containers
+    interval: 30s
+    rules:
+      - alert: ContainerMemoryNearLimit
+        expr: service:container_memory_limit:ratio > 0.90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}: память {{ $value | humanizePercentage }} от mem_limit"
+          description: "Контейнер близок к OOM-kill по лимиту cgroup."
+          runbook: "docker stats --no-stream; увеличьте mem_limit сервиса {{ $labels.service }} в docker-compose.yml"
+          runbook_url: "{{ $externalURL }}/runbooks/ContainerMemoryNearLimit.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ContainerCpuThrottlingHigh
+        expr: |
+          sum by (service) (rate(container_cpu_cfs_throttled_periods_total{job="cadvisor", service!=""}[5m]))
+            /
+          sum by (service) (rate(container_cpu_cfs_periods_total{job="cadvisor", service!=""}[5m])) > 0.5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}: CPU-троттлинг {{ $value | humanizePercentage }} периодов"
+          description: "Лимит cpus слишком мал для текущей нагрузки."
+          runbook: "Увеличьте cpus сервиса {{ $labels.service }} или снизьте нагрузку (TRAFFIC_RPS)"
+          runbook_url: "{{ $externalURL }}/runbooks/ContainerCpuThrottlingHigh.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ContainerOomKilled
+        expr: increase(container_oom_events_total{job="cadvisor", service!=""}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}: OOM-события в контейнере"
+          description: "Процесс внутри контейнера {{ $labels.name }} убит по лимиту памяти."
+          runbook: "docker inspect {{ $labels.name }} --format '{{`{{.State.OOMKilled}}`}}'; поднимите mem_limit"
+          runbook_url: "{{ $externalURL }}/runbooks/ContainerOomKilled.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ContainerRestartLoop
+        expr: changes(container_start_time_seconds{job="cadvisor", service!=""}[15m]) > 2
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }}: контейнер перезапускался {{ $value }} раз за 15 минут"
+          description: "Похоже на crash loop."
+          runbook: "docker compose logs --tail=200 {{ $labels.service }}; docker compose ps"
+          runbook_url: "{{ $externalURL }}/runbooks/ContainerRestartLoop.md"
+          dashboard_uid: obs-lab-overview

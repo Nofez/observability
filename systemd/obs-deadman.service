@@ -1,0 +1,25 @@
+# =============================================================================
+# systemd/obs-deadman.service — один такт внешнего dead man's switch
+# (scripts/deadman-ping.sh, ADR-0012). Запускается таймером obs-deadman.timer.
+# Устанавливается `make deadman-install` (пути/пользователь подставляются
+# из REMOTE_DIR/VM_USER). Логи: journalctl -u obs-deadman.service — только смены
+# состояния и ошибки (и в VictoriaLogs: {job="systemd-journal", syslog_identifier="obs-deadman"}).
+# Нет Requires=docker.service намеренно: если Docker мёртв, скрипт должен успеть
+# послать /fail с причиной, а не тихо не стартовать.
+# =============================================================================
+[Unit]
+Description=Observability Lab external dead man's switch ping (ADR-0012)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=ops
+Group=ops
+SupplementaryGroups=docker
+WorkingDirectory=/opt/observability
+Environment=STACK_DIR=/opt/observability
+ExecStart=/opt/observability/scripts/deadman-ping.sh
+SyslogIdentifier=obs-deadman
+# Такт — минута: зависший запуск не должен задерживать следующий.
+TimeoutStartSec=55s

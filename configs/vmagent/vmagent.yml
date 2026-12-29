@@ -1,0 +1,226 @@
+# =============================================================================
+# configs/vmagent/vmagent.yml — конфигурация сбора метрик стенда.
+#
+# Плейсхолдеры %{ENV} подставляет vmagent из окружения контейнера
+# (STACK_PREFIX, LAB_DOMAIN, ALERT_ENV — см. docker-compose.yml).
+# Service discovery:
+#   * dns_sd_configs  — demo-app (все реплики сервиса через Docker DNS);
+#   * file_sd_configs — цели blackbox (targets/*.yml, перечитываются раз в 30 с);
+#   * static_configs  — компоненты стека.
+# Перезагрузка без рестарта: make reload  (POST /-/reload).
+# =============================================================================
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  external_labels:
+    env: "%{ALERT_ENV}"
+    lab: "%{STACK_PREFIX}"
+
+scrape_configs:
+  # ---------------------------------------------------------------------------
+  # Self-monitoring стека
+  # ---------------------------------------------------------------------------
+  - job_name: vmagent
+    static_configs:
+      - targets: ["127.0.0.1:8429"]
+        labels:
+          service: vmagent
+
+  - job_name: victoriametrics
+    static_configs:
+      - targets: ["victoriametrics:8428"]
+        labels:
+          service: victoriametrics
+
+  - job_name: vmalert
+    static_configs:
+      - targets: ["vmalert:8880"]
+        labels:
+          service: vmalert
+
+  - job_name: vmalert-logs
+    static_configs:
+      - targets: ["vmalert-logs:8880"]
+        labels:
+          service: vmalert-logs
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels:
+          service: alertmanager
+
+  - job_name: victorialogs
+    static_configs:
+      - targets: ["victorialogs:9428"]
+        labels:
+          service: victorialogs
+
+  - job_name: victoriatraces
+    static_configs:
+      - targets: ["victoriatraces:10428"]
+        labels:
+          service: victoriatraces
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+        labels:
+          service: grafana
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
+        labels:
+          service: alloy
+
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: ["blackbox-exporter:9115"]
+        labels:
+          service: blackbox-exporter
+
+  # ---------------------------------------------------------------------------
+  # Хост (VM): node_exporter слушает только на docker0 (172.17.0.1:9100),
+  # доступ из Docker-сетей разрешён правилом ufw (vm-bootstrap.sh).
+  # ---------------------------------------------------------------------------
+  - job_name: node
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+        labels:
+          service: node-exporter
+    relabel_configs:
+      - target_label: instance
+        replacement: "%{STACK_PREFIX}-vm"
+
+  # ---------------------------------------------------------------------------
+  # Контейнеры (cAdvisor): оставляем только нужные метрики, метку service
+  # выводим из имени контейнера Compose: <project>-<service>-<index>.
+  # ---------------------------------------------------------------------------
+  # Метку service на уровне цели НЕ ставим: у метрик контейнеров она выводится
+  # из имени контейнера; у корневого cgroup и "чужих" контейнеров её нет.
+  - job_name: cadvisor
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        # Одна строка в YAML: "\" в конце строки внутри двойных кавычек склеивает
+        # продолжение без пробела (ведущие пробелы продолжения отбрасываются).
+        regex: "container_(cpu_usage_seconds_total|cpu_cfs_periods_total|cpu_cfs_throttled_periods_total|\
+          memory_working_set_bytes|memory_rss|memory_cache|spec_memory_limit_bytes|spec_cpu_quota|spec_cpu_period|\
+          network_receive_bytes_total|network_transmit_bytes_total|\
+          network_receive_packets_dropped_total|network_transmit_packets_dropped_total|\
+          fs_usage_bytes|fs_limit_bytes|fs_reads_bytes_total|fs_writes_bytes_total|\
+          last_seen|start_time_seconds|oom_events_total)|machine_cpu_cores|machine_memory_bytes|cadvisor_version_info"
+        action: keep
+      - source_labels: [name]
+        regex: "%{STACK_PREFIX}-(.+)-[0-9]+"
+        target_label: service
+        replacement: "$1"
+      - regex: "id"
+        action: labeldrop
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL
+  # ---------------------------------------------------------------------------
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels:
+          service: postgres
+
+  # ---------------------------------------------------------------------------
+  # Демо-приложение: DNS service discovery (масштабирование
+  # `docker compose up -d --scale demo-app=3` подхватится автоматически).
+  # ---------------------------------------------------------------------------
+  - job_name: demo-app
+    # Защита от взрыва кардинальности (README 2.8): обычный demo-app отдаёт
+    # ~400 рядов; сверх 2000 уникальных рядов за сутки новые ряды target'а
+    # отбрасываются (метрики scrape_series_*; алерт ScrapeTargetSeriesLimitExceeded).
+    # Остальные цели ограничены -promscrape.seriesLimitPerTarget (docker-compose.yml).
+    series_limit: 2000
+    dns_sd_configs:
+      - names: ["demo-app"]
+        type: A
+        port: 8000
+    relabel_configs:
+      - target_label: service
+        replacement: demo-app
+
+  # ---------------------------------------------------------------------------
+  # Blackbox: HTTPS через nginx (Docker DNS-алиасы *.LAB_DOMAIN -> nginx),
+  # проверка цепочки до локального CA и срока действия сертификата.
+  # ---------------------------------------------------------------------------
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [https_2xx]
+    static_configs:
+      - targets: ["https://grafana.%{LAB_DOMAIN}/api/health"]
+        labels:
+          service: grafana
+      - targets: ["https://app.%{LAB_DOMAIN}/health"]
+        labels:
+          service: demo-app
+    relabel_configs: &blackbox_relabel
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # Защищённые Basic Auth UI: без учётных данных ожидаем 401 (TLS проверяется).
+  # Пути выбраны без redirect: "location = /" отдаёт 302 раньше фазы auth_basic.
+  - job_name: blackbox-http-auth
+    metrics_path: /probe
+    params:
+      module: [https_401]
+    static_configs:
+      - targets: ["https://alerts.%{LAB_DOMAIN}/"]
+        labels:
+          service: alertmanager
+      - targets: ["https://vm.%{LAB_DOMAIN}/vmui/"]
+        labels:
+          service: victoriametrics
+      - targets: ["https://logs.%{LAB_DOMAIN}/select/vmui/"]
+        labels:
+          service: victorialogs
+    relabel_configs: *blackbox_relabel
+
+  # Внешняя зависимость канала алертов: Telegram Bot API через NAT VM.
+  - job_name: blackbox-http-external
+    scrape_interval: 60s
+    metrics_path: /probe
+    params:
+      module: [http_2xx_external]
+    static_configs:
+      - targets: ["https://api.telegram.org"]
+        labels:
+          service: telegram-api
+          scope: external
+    relabel_configs: *blackbox_relabel
+
+  - job_name: blackbox-tcp
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    file_sd_configs:
+      - files: ["/etc/vmagent/targets/blackbox-tcp.yml"]
+    relabel_configs: *blackbox_relabel
+
+  - job_name: blackbox-icmp
+    metrics_path: /probe
+    params:
+      module: [icmp_ping]
+    file_sd_configs:
+      - files: ["/etc/vmagent/targets/blackbox-icmp.yml"]
+    relabel_configs: *blackbox_relabel
+
+  # Модуль задаётся для каждой цели меткой __param_module в targets-файле.
+  - job_name: blackbox-dns
+    metrics_path: /probe
+    file_sd_configs:
+      - files: ["/etc/vmagent/targets/blackbox-dns.yml"]
+    relabel_configs: *blackbox_relabel

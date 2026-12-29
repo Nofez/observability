@@ -1,0 +1,37 @@
+# =============================================================================
+# tests/e2e/scenarios.txt — сквозные сценарии scripts/chaos-test.sh как данные:
+#   * алерт, который сценарий обязан поднять до уведомления (уровень e2e
+#     в scripts/alert-coverage.sh);
+#   * бюджет: уведомление не позже чем через N секунд после инъекции —
+#     опровержимое обещание, которое проверяет замер (scripts/lib/detection.sh);
+#   * накопление: сколько окну выражения нужно, чтобы при силе сбоя ЭТОГО сценария
+#     дойти до порога (окно × порог / сила сбоя; 0 — правило без окна). Число
+#     явное и проверяемое: make lint (model) требует накопление ≤ окна модели W и
+#     бюджет ≥ граница «без окна» + накопление — для всех severity, и critical тоже;
+#   * сигнал: выражение, которое становится непустым, когда сам сбой уже виден
+#     в хранилище (отметка t1). MetricsQL или logsql:<LogsQL> для VictoriaLogs.
+# Поменяли ручку (scrape_interval, interval группы, for, group_wait, evalDelay) —
+# модель пересчитается сама, lint покажет устаревший бюджет. Длительность сценария
+# по умолчанию не меньше бюджета, иначе алерт не успеет.
+# Формат: сценарий;алерт;бюджет_с;накопление_с;сигнал  (сценарий = действие chaos-test.sh)
+# =============================================================================
+# 145 с без окна (S15 + D30 + G30 + for 1m + group_wait 10s)
+app-down;DemoAppDown;180;0;(sum(up{job="demo-app"}) or vector(0)) == 0
+# 285 с без окна (+ слой записи 60) + накопление 5m-окна до 5% при 50% ошибок ≈ 30 с
+errors;DemoAppHigh5xxRate;360;30;sum(rate(http_requests_total{job="demo-app", status=~"5.."}[1m])) > 0
+# 465 с без окна (for 5m) + накопление p95 по 5m-окну при +800 мс ≈ 15 с
+latency;DemoAppHighLatencyP95;540;15;histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="demo-app"}[1m]))) > 0.5
+# 465 с без окна + накопление rate[5m] до 85% при 100% CPU ≈ 255 с
+cpu;HostHighCpuUsage;780;255;max(1 - avg by (instance) (irate(node_cpu_seconds_total{job="node", mode="idle"}[1m]))) > 0.5
+# 465 с без окна; окна нет — порог пересекается сразу после fallocate
+disk;HostDiskSpaceLow;510;0;min(node_filesystem_avail_bytes{job="node", fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{job="node", fstype!~"tmpfs|overlay|squashfs"}) < 0.15
+# 295 с без окна + 1h-окно доходит до 14.4 × 0.5% при 50% ошибок ≈ 518 с
+slo;SLOErrorBudgetBurnPage;900;518;sum(rate(http_requests_total{job="demo-app", route=~"/api/items.*", status=~"5.."}[1m])) > 0
+# 165 с без окна (такт vmalert-logs 2m) + окно группы 120 с
+ssh;SSHBruteForceDetected;300;120;logsql:{job="systemd-journal", unit="ssh.service"} "Invalid user"
+# 165 с без окна: 30 запросов уходят за секунду — порог 20 набирается сразу
+basic-auth;EdgeBasicAuthBruteForce;240;0;logsql:{service="nginx"} status:=401
+# 165 с без окна
+cardinality;ScrapeTargetSeriesLimitExceeded;240;0;max(scrape_series_limit_samples_dropped{job="demo-app"}) > 0
+# 65 с без окна: чистая задержка конвейера алертинга (триггер пишется прямо в TSDB)
+alert-e2e;ChaosE2ETest;120;0;max(obs_chaos_e2e_trigger) > 0

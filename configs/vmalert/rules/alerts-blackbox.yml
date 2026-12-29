@@ -1,0 +1,126 @@
+# =============================================================================
+# alerts-blackbox.yml — синтетика: доступность эндпоинтов, TLS, TCP, ICMP, DNS.
+# =============================================================================
+groups:
+  - name: obs-blackbox
+    interval: 30s
+    rules:
+      - alert: EndpointDown
+        expr: probe_success{job=~"blackbox-http|blackbox-http-auth"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Эндпоинт недоступен: {{ $labels.instance }}"
+          description: "HTTPS-проба через nginx не проходит 2 минуты (статус, TLS или таймаут)."
+          runbook: "make verify; docker compose logs --tail=100 nginx {{ $labels.service }}"
+          runbook_url: "{{ $externalURL }}/runbooks/EndpointDown.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ExternalEndpointUnreachable
+        expr: probe_success{job="blackbox-http-external"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Telegram Bot API недоступен из VM ({{ $labels.instance }})"
+          description: "Нет исходящего доступа через NAT/DNS — уведомления в Telegram не доставляются."
+          runbook: "docker compose exec alertmanager wget -qO- https://api.telegram.org; см. README Troubleshooting #9; офлайн-режим: alerting_mode=offline"
+          runbook_url: "{{ $externalURL }}/runbooks/ExternalEndpointUnreachable.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: TcpPortUnreachable
+        expr: probe_success{job="blackbox-tcp"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TCP-порт недоступен: {{ $labels.instance }} ({{ $labels.service }})"
+          description: "Не удаётся установить TCP-соединение."
+          runbook: "sudo ufw status; docker compose ps {{ $labels.service }}"
+          runbook_url: "{{ $externalURL }}/runbooks/TcpPortUnreachable.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: IcmpUnreachable
+        expr: probe_success{job="blackbox-icmp", scope="internal"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ICMP: нет ответа от {{ $labels.instance }}"
+          description: "Внутренняя ICMP-проба не проходит."
+          runbook: "ping -c3 172.17.0.1 (на VM); sudo ufw status"
+          runbook_url: "{{ $externalURL }}/runbooks/IcmpUnreachable.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: InternetEgressDown
+        expr: probe_success{job="blackbox-icmp", scope="external"} == 0
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Нет выхода в интернет из VM (ICMP до {{ $labels.instance }})"
+          description: "Ожидаемо в полностью офлайн-режиме."
+          runbook: "ip route; проверьте NAT-адаптер VM"
+          runbook_url: "{{ $externalURL }}/runbooks/InternetEgressDown.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: DnsProbeFailed
+        expr: probe_success{job="blackbox-dns", scope="internal"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Встроенный DNS Docker не отвечает ({{ $labels.instance }})"
+          description: "Сервисы не смогут находить друг друга по именам."
+          runbook: "docker compose exec blackbox-exporter nslookup victoriametrics 127.0.0.11; sudo systemctl restart docker"
+          runbook_url: "{{ $externalURL }}/runbooks/DnsProbeFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ExternalDnsProbeFailed
+        expr: probe_success{job="blackbox-dns", scope="external"} == 0
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Внешний DNS ({{ $labels.instance }}) не резолвит api.telegram.org"
+          description: "Без DNS не работает доставка в Telegram."
+          runbook: "resolvectl status; cat /etc/resolv.conf"
+          runbook_url: "{{ $externalURL }}/runbooks/ExternalDnsProbeFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: TlsCertExpiringSoon
+        expr: instance:probe_ssl_cert_expiry:days{scope!="external"} < 30
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Сертификат {{ $labels.instance }} истекает через {{ $value | printf \"%.0f\" }} дн."
+          description: "Перевыпуск: make apply (Terraform перевыпустит сертификат за cert_early_renewal_days)."
+          runbook: "make apply && make up; openssl s_client -connect grafana.<домен>:443 </dev/null | openssl x509 -noout -dates"
+          runbook_url: "{{ $externalURL }}/runbooks/TlsCertExpiringSoon.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: TlsCertExpiringSoon
+        expr: instance:probe_ssl_cert_expiry:days{scope!="external"} < 7
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Сертификат {{ $labels.instance }} истекает через {{ $value | printf \"%.0f\" }} дн."
+          description: "Срочно перевыпустите сертификат: make apply && make up."
+          runbook: "make apply && make up"
+          runbook_url: "{{ $externalURL }}/runbooks/TlsCertExpiringSoon.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ProbeSlow
+        expr: avg_over_time(probe_duration_seconds{job=~"blackbox-http|blackbox-http-auth"}[5m]) > 1
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Медленная проба {{ $labels.instance }}: {{ $value | humanizeDuration }}"
+          description: "Средняя длительность HTTPS-пробы выше 1 секунды."
+          runbook: "Проверьте задержки nginx/upstream в логах: {service=\"nginx\"}"
+          runbook_url: "{{ $externalURL }}/runbooks/ProbeSlow.md"
+          dashboard_uid: obs-lab-overview

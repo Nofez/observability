@@ -1,0 +1,13 @@
+# СГЕНЕРИРОВАН Terraform (terraform/templates/allowlist.conf.tftpl).
+# IP allowlist для служебных UI (grafana/alerts/vm/logs): 1 = доступ разрешён.
+# Подсети Docker-сетей стенда нужны для blackbox-проб и hairpin-трафика.
+geo $lab_allowed {
+    default 0;
+    127.0.0.1/32 1;
+%{ for cidr in docker_subnets ~}
+    ${cidr} 1;
+%{ endfor ~}
+%{ for cidr in allowed_cidrs ~}
+    ${cidr} 1;
+%{ endfor ~}
+}

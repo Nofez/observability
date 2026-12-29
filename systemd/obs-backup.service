@@ -1,0 +1,27 @@
+# =============================================================================
+# systemd/obs-backup.service — разовый запуск scripts/backup.sh и сразу после
+# него — проверка свежего бэкапа восстановлением (scripts/backup-verify.sh).
+# Устанавливается `make backup-timer-install` (пути/пользователь подставляются
+# из REMOTE_DIR/VM_USER). Логи: journalctl -u obs-backup.service
+# (и в VictoriaLogs: {job="systemd-journal", syslog_identifier="obs-backup"}).
+# =============================================================================
+[Unit]
+Description=Observability Lab backup (VictoriaMetrics, PostgreSQL, Grafana, Alertmanager, configs)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ops
+Group=ops
+SupplementaryGroups=docker
+WorkingDirectory=/opt/observability
+Environment=STACK_DIR=/opt/observability
+ExecStart=/opt/observability/scripts/backup.sh
+ExecStartPost=/opt/observability/scripts/backup-verify.sh latest
+SyslogIdentifier=obs-backup
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=2h

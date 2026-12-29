@@ -1,0 +1,79 @@
+# =============================================================================
+# Provisioning источников данных Grafana (UID фиксированы — на них ссылаются
+# дашборды и scripts/fetch-dashboards.sh). editable: false — правки только в Git.
+# =============================================================================
+apiVersion: 1
+
+datasources:
+  # VictoriaMetrics совместима с Prometheus API -> встроенный тип prometheus.
+  # manageAlerts: правила vmalert видны в Grafana Alerting (только чтение,
+  # VictoriaMetrics проксирует /api/v1/rules в vmalert через -vmalert.proxyURL).
+  - name: VictoriaMetrics
+    uid: victoriametrics
+    type: prometheus
+    access: proxy
+    url: http://victoriametrics:8428
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
+      prometheusType: Prometheus
+      prometheusVersion: 2.24.0
+      manageAlerts: true
+      alertmanagerUid: alertmanager
+
+  # Плагин victoriametrics-logs-datasource ставится через GF_PLUGINS_PREINSTALL.
+  # derivedFields: поле trace_id в записи лога -> кнопка "Открыть трейс"
+  # (VictoriaTraces). "$$" — экранирование "$" от подстановки переменных окружения
+  # при provisioning: в Grafana попадёт ${__value.raw}.
+  - name: VictoriaLogs
+    uid: victorialogs
+    type: victoriametrics-logs-datasource
+    access: proxy
+    url: http://victorialogs:9428
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - name: trace_id
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: victoriatraces
+          url: "$${__value.raw}"
+          urlDisplayLabel: "Открыть трейс"
+
+  # VictoriaTraces отдаёт Jaeger Query API -> встроенный тип jaeger.
+  # tracesToLogsV2: из спана — в логи этого же трейса (VictoriaLogs, Grafana >= 12.2).
+  - name: VictoriaTraces
+    uid: victoriatraces
+    type: jaeger
+    access: proxy
+    url: http://victoriatraces:10428/select/jaeger
+    editable: false
+    jsonData:
+      nodeGraph:
+        enabled: true
+      traceQuery:
+        timeShiftEnabled: true
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+      tracesToLogsV2:
+        datasourceUid: victorialogs
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        filterByTraceID: false
+        filterBySpanID: false
+        customQuery: true
+        query: 'trace_id:="$${__trace.traceId}"'
+
+  # Просмотр/создание silence в Grafana (Alerting -> Silences, выбрать Alertmanager).
+  - name: Alertmanager
+    uid: alertmanager
+    type: alertmanager
+    access: proxy
+    url: http://alertmanager:9093
+    editable: false
+    jsonData:
+      implementation: prometheus
+      handleGrafanaManagedAlerts: false

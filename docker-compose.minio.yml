@@ -1,0 +1,114 @@
+# =============================================================================
+# docker-compose.minio.yml — профиль backup-s3: локальное S3-совместимое
+# хранилище MinIO для тренировки S3-бэкапов и remote state Terraform.
+#
+# Подключение: terraform.tfvars -> enable_minio = true; make apply
+# (Terraform добавит файл в COMPOSE_FILE и профиль backup-s3 в COMPOSE_PROFILES).
+#
+# ВАЖНО (2025-2026): MinIO Inc. перестала публиковать Docker-образы Community
+# Edition (minio/minio и minio/mc удалены из Docker Hub/Quay). Поэтому сервер
+# собирается из исходников закреплённого последнего релиза CE
+# (docker/minio/Dockerfile), а в роли S3-клиента используется rclone.
+# Первая сборка занимает несколько минут и требует ~2 ГБ RAM (есть swap).
+# =============================================================================
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  minio:
+    build:
+      context: ./docker/minio
+      args:
+        MINIO_RELEASE: RELEASE.2025-10-15T17-29-55Z
+    image: ${STACK_PREFIX}-minio:RELEASE.2025-10-15T17-29-55Z
+    profiles: ["backup-s3"]
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      init-volumes:
+        condition: service_completed_successfully
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001", "--certs-dir", "/tmp/minio-certs"]
+    environment:
+      TZ: ${TZ:-UTC}
+      HOME: /tmp
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER не задан}
+      MINIO_ROOT_PASSWORD_FILE: minio_root_password
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_UPDATE: "off"
+    secrets:
+      - minio_root_password
+    volumes:
+      - minio_data:/data
+    ports:
+      # Только loopback VM: доступ с хоста через `make tunnel-minio` (SSH -L).
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 512m
+    cpus: 0.5
+
+  minio-init:
+    image: rclone/rclone:1.69.1
+    profiles: ["backup-s3"]
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        export RCLONE_CONFIG_MINIO_SECRET_ACCESS_KEY="$$(cat /run/secrets/minio_root_password)"
+        rclone mkdir "minio:$${MINIO_BUCKET}"
+        rclone mkdir "minio:tfstate"
+        rclone lsd minio:
+        echo "minio-init: buckets ready"
+    environment:
+      MINIO_BUCKET: ${MINIO_BUCKET:-obs-backups}
+      RCLONE_CONFIG_MINIO_TYPE: s3
+      RCLONE_CONFIG_MINIO_PROVIDER: Minio
+      RCLONE_CONFIG_MINIO_ENDPOINT: http://minio:9000
+      RCLONE_CONFIG_MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+    secrets:
+      - minio_root_password
+    networks:
+      - monitoring
+
+  # Одноразовый S3-клиент для scripts/backup.sh / restore.sh (профиль tools).
+  rclone:
+    image: rclone/rclone:1.69.1
+    profiles: ["tools"]
+    restart: "no"
+    logging: *default-logging
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      MINIO_BUCKET: ${MINIO_BUCKET:-obs-backups}
+      RCLONE_CONFIG_MINIO_TYPE: s3
+      RCLONE_CONFIG_MINIO_PROVIDER: Minio
+      RCLONE_CONFIG_MINIO_ENDPOINT: http://minio:9000
+      RCLONE_CONFIG_MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+    secrets:
+      - minio_root_password
+    volumes:
+      - ${BACKUP_ROOT:-/var/backups/obs-lab}:/backups
+    networks:
+      - monitoring

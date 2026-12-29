@@ -1,0 +1,670 @@
+# =============================================================================
+# tests/vmalert/selfmon.test.yml — self-monitoring и сквозной тест доставки.
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/alerts-selfmon.yml
+  - ../../configs/vmalert/rules/alerts-chaos.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Независимый scraper VictoriaMetrics перестал видеть vmagent: VMAgentDown (for: 2m).
+  - name: vmagent недоступен -> VMAgentDown critical
+    interval: 1m
+    input_series:
+      - series: 'up{job="vmagent-watchdog", instance="vmagent:8429", service="vmagent"}'
+        values: "1x3 0x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-targets
+        alertname: VMAgentDown
+        exp_alerts: []
+      - eval_time: 10m
+        groupname: obs-selfmon-targets
+        alertname: VMAgentDown
+        exp_alerts:
+          - exp_labels:
+              job: vmagent-watchdog
+              instance: vmagent:8429
+              service: vmagent
+              severity: critical
+            exp_annotations:
+              summary: 'vmagent недоступен — сбор метрик остановлен'
+              description: 'Независимый scraper VictoriaMetrics не может достучаться до vmagent:8429.'
+              runbook: 'docker compose ps vmagent; docker compose logs --tail=100 vmagent'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAgentDown.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Heartbeat горит всегда, без данных и без for.
+  - name: Watchdog всегда firing
+    interval: 1m
+    input_series:
+      - series: 'up{job="vmagent-watchdog", instance="vmagent:8429", service="vmagent"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-watchdog
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+            exp_annotations:
+              summary: 'Heartbeat цепочки алертинга (должен гореть всегда)'
+              description: 'Если этот алерт пропал из Alertmanager — vmalert или VictoriaMetrics не работают.'
+              runbook_url: 'https://grafana.lab.test/runbooks/Watchdog.md'
+
+  # Триггер chaos-test.sh alert-e2e: 1 -> алерт; 0 -> resolved (last_over_time за 1m).
+  - name: ChaosE2ETest firing и resolved
+    interval: 1m
+    input_series:
+      - series: 'obs_chaos_e2e_trigger{test_id="e2e-1700000000"}'
+        values: "1x4 0x6"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-chaos-e2e
+        alertname: ChaosE2ETest
+        exp_alerts:
+          - exp_labels:
+              test_id: e2e-1700000000
+              severity: warning
+              chaos: "true"
+            exp_annotations:
+              summary: 'Сквозной тест доставки алертов (test_id=e2e-1700000000)'
+              description: 'Сгенерирован scripts/chaos-test.sh alert-e2e. Ожидается FIRING, затем RESOLVED.'
+              runbook: 'Ничего делать не нужно — это тест.'
+              runbook_url: 'https://grafana.lab.test/runbooks/ChaosE2ETest.md'
+              dashboard_uid: 'obs-lab-overview'
+      - eval_time: 9m
+        groupname: obs-chaos-e2e
+        alertname: ChaosE2ETest
+        exp_alerts: []
+
+  # Взрыв кардинальности у demo-app (make chaos-cardinality): vmagent отбрасывает
+  # 3400 сэмплов за scrape -> ScrapeTargetSeriesLimitExceeded (for: 1m).
+  # Близость к лимиту (100% > 80% дольше 15 минут) при этом НЕ дублируется:
+  # ScrapeTargetSeriesNearLimit подавлен через unless.
+  - name: превышен series_limit -> ScrapeTargetSeriesLimitExceeded warning
+    interval: 1m
+    input_series:
+      - series: 'scrape_series_limit_samples_dropped{job="demo-app", instance="172.30.30.5:8000", service="demo-app"}'
+        values: "0x3 3400x25"
+      - series: 'scrape_series_current{job="demo-app", instance="172.30.30.5:8000", service="demo-app"}'
+        values: "400x3 2000x25"
+      - series: 'scrape_series_limit{job="demo-app", instance="172.30.30.5:8000", service="demo-app"}'
+        values: "2000x28"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-cardinality
+        alertname: ScrapeTargetSeriesLimitExceeded
+        exp_alerts: []
+      - eval_time: 8m
+        groupname: obs-selfmon-cardinality
+        alertname: ScrapeTargetSeriesLimitExceeded
+        exp_alerts:
+          - exp_labels:
+              job: demo-app
+              instance: 172.30.30.5:8000
+              service: demo-app
+              severity: warning
+            exp_annotations:
+              summary: 'demo-app: target превысил лимит рядов, новые ряды отбрасываются'
+              description: '172.30.30.5:8000 отдаёт больше уникальных рядов, чем разрешает series_limit; за scrape отброшено до 3400 сэмплов.'
+              runbook: 'VMUI -> Cardinality explorer (https://vm.<домен>/vmui/#/cardinality) с фильтром по job; топ метрик target — в runbook'
+              runbook_url: 'https://grafana.lab.test/runbooks/ScrapeTargetSeriesLimitExceeded.md'
+              dashboard_uid: 'obs-lab-overview'
+      - eval_time: 25m
+        groupname: obs-selfmon-cardinality
+        alertname: ScrapeTargetSeriesNearLimit
+        exp_alerts: []
+
+  # Часовой лимит vmagent: 85% занято 20 минут -> VMAgentSeriesLimitNearlyReached
+  # (info, for: 15m); с 26-й минуты лимит исчерпан и растёт счётчик отброшенных
+  # строк -> VMAgentSeriesLimitDropping (warning). Суточного счётчика нет — or vector(0).
+  - name: лимит рядов vmagent -> NearlyReached info, затем Dropping warning
+    interval: 1m
+    input_series:
+      - series: 'vmagent_hourly_series_limit_max_series{job="vmagent", instance="vmagent:8429", service="vmagent"}'
+        values: "200000x41"
+      - series: 'vmagent_hourly_series_limit_current_series{job="vmagent", instance="vmagent:8429", service="vmagent"}'
+        values: "170000x20 200000x20"
+      - series: 'vmagent_hourly_series_limit_rows_dropped_total{job="vmagent", instance="vmagent:8429", service="vmagent"}'
+        values: "0x25 500+500x15"
+    alert_rule_test:
+      - eval_time: 18m
+        groupname: obs-selfmon-cardinality
+        alertname: VMAgentSeriesLimitNearlyReached
+        exp_alerts:
+          - exp_labels:
+              window: 1h
+              severity: info
+              service: vmagent
+            exp_annotations:
+              summary: 'vmagent: занято 85% лимита уникальных рядов (окно 1h)'
+              description: 'После 100% vmagent начнёт отбрасывать новые ряды всех целей.'
+              runbook: 'Найдите источник роста (VMUI -> Cardinality explorer) или поднимите лимит в terraform.tfvars'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAgentSeriesLimitNearlyReached.md'
+              dashboard_uid: 'obs-lab-overview'
+      - eval_time: 20m
+        groupname: obs-selfmon-cardinality
+        alertname: VMAgentSeriesLimitDropping
+        exp_alerts: []
+      - eval_time: 30m
+        groupname: obs-selfmon-cardinality
+        alertname: VMAgentSeriesLimitDropping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: vmagent
+            exp_annotations:
+              summary: 'vmagent отбрасывает новые ряды: исчерпан часовой или суточный лимит'
+              description: 'Достигнут -remoteWrite.maxHourlySeries или -remoteWrite.maxDailySeries: новые ряды любых целей не попадают в VictoriaMetrics.'
+              runbook: 'VMUI -> Cardinality explorer; VMAGENT_MAX_HOURLY_SERIES / VMAGENT_MAX_DAILY_SERIES'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAgentSeriesLimitDropping.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # VictoriaLogs не отвечает на scrape 2 минуты.
+  - name: компонент мониторинга недоступен -> MonitoringComponentDown critical
+    interval: 1m
+    input_series:
+      - series: 'up{job="victorialogs", instance="victorialogs:9428", service="victorialogs"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        groupname: obs-selfmon-targets
+        alertname: MonitoringComponentDown
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: obs-selfmon-targets
+        alertname: MonitoringComponentDown
+        exp_alerts:
+          - exp_labels:
+              job: victorialogs
+              instance: victorialogs:9428
+              service: victorialogs
+              severity: critical
+            exp_annotations:
+              summary: 'Компонент мониторинга victorialogs недоступен'
+              description: 'victorialogs:9428 не отвечает на scrape 2 минуты.'
+              runbook: 'docker compose ps victorialogs; docker compose logs --tail=100 victorialogs'
+              runbook_url: 'https://grafana.lab.test/runbooks/MonitoringComponentDown.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # cAdvisor не отвечает дольше for: 3m.
+  - name: экспортер недоступен -> ExporterDown warning
+    interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", service="cadvisor"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-targets
+        alertname: ExporterDown
+        exp_alerts: []
+      - eval_time: 5m
+        groupname: obs-selfmon-targets
+        alertname: ExporterDown
+        exp_alerts:
+          - exp_labels:
+              job: cadvisor
+              instance: cadvisor:8080
+              service: cadvisor
+              severity: warning
+            exp_annotations:
+              summary: 'Экспортер cadvisor недоступен'
+              description: 'Часть метрик (контейнеры или синтетика) не собирается.'
+              runbook: 'docker compose ps; docker compose logs --tail=100 cadvisor'
+              runbook_url: 'https://grafana.lab.test/runbooks/ExporterDown.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Счётчик отброшенных байт растёт с 4-й минуты; sum() снимает метки ряда.
+  - name: переполнен дисковый буфер vmagent -> VMAgentPersistentQueueDropping critical
+    interval: 1m
+    input_series:
+      - series: 'vm_persistentqueue_bytes_dropped_total{job="vmagent", instance="vmagent:8429", service="vmagent"}'
+        values: "0x3 1024+1024x6"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VMAgentPersistentQueueDropping
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VMAgentPersistentQueueDropping
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: vmagent
+            exp_annotations:
+              summary: 'vmagent теряет данные: дисковый буфер переполнен'
+              description: 'Превышен VMAGENT_MAX_DISK_USAGE — старые данные отбрасываются.'
+              runbook: 'Восстановите VictoriaMetrics; при необходимости увеличьте VMAGENT_MAX_DISK_USAGE'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAgentPersistentQueueDropping.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Счётчик растёт непрерывно (иначе increase за 5m снова станет 0); метка reason — в summary.
+  - name: VictoriaMetrics отбрасывает строки -> VictoriaMetricsRowsIgnored warning
+    interval: 1m
+    input_series:
+      - series: 'vm_rows_ignored_total{job="victoriametrics", instance="victoriametrics:8428", service="victoriametrics", reason="too_long_item"}'
+        values: "0x3 5+5x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VictoriaMetricsRowsIgnored
+        exp_alerts: []
+      - eval_time: 11m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VictoriaMetricsRowsIgnored
+        exp_alerts:
+          - exp_labels:
+              reason: too_long_item
+              severity: warning
+              service: victoriametrics
+            exp_annotations:
+              summary: 'VictoriaMetrics отбрасывает строки: причина too_long_item'
+              description: 'Часть входящих данных не сохраняется.'
+              runbook: 'docker compose logs victoriametrics | grep -i ignor'
+              runbook_url: 'https://grafana.lab.test/runbooks/VictoriaMetricsRowsIgnored.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Позитивный кейс: рядов 17000 из 20000, отброшенных нет — unless не срабатывает.
+  - name: target занял 85 % лимита рядов -> ScrapeTargetSeriesNearLimit info
+    interval: 1m
+    input_series:
+      - series: 'scrape_series_current{job="node", instance="host.docker.internal:9100", service="node"}'
+        values: "17000x20"
+      - series: 'scrape_series_limit{job="node", instance="host.docker.internal:9100", service="node"}'
+        values: "20000x20"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: obs-selfmon-cardinality
+        alertname: ScrapeTargetSeriesNearLimit
+        exp_alerts: []
+      - eval_time: 17m
+        groupname: obs-selfmon-cardinality
+        alertname: ScrapeTargetSeriesNearLimit
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              service: node
+              severity: info
+            exp_annotations:
+              summary: 'node: использовано 85% лимита рядов target'
+              description: 'host.docker.internal:9100 близок к series_limit: после превышения новые ряды этого target перестанут сохраняться.'
+              runbook: 'Найдите растущую метрику (VMUI -> Cardinality explorer) или поднимите series_limit осознанно'
+              runbook_url: 'https://grafana.lab.test/runbooks/ScrapeTargetSeriesNearLimit.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Ошибки отправки растут с 4-й минуты; for: 5m. Последний critical без теста (ревью 1.3).
+  - name: vmalert не доставляет алерты в Alertmanager -> VMAlertNotifierErrors critical
+    interval: 1m
+    input_series:
+      - series: 'vmalert_alerts_send_errors_total{job="vmalert", instance="vmalert:8880", service="vmalert", addr="http://alertmanager:9093/api/v2/alerts"}'
+        values: "0x3 1+1x15"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-alerting
+        alertname: VMAlertNotifierErrors
+        exp_alerts: []
+      - eval_time: 11m
+        groupname: obs-selfmon-alerting
+        alertname: VMAlertNotifierErrors
+        exp_alerts:
+          - exp_labels:
+              job: vmalert
+              addr: http://alertmanager:9093/api/v2/alerts
+              severity: critical
+              service: vmalert
+            exp_annotations:
+              summary: 'vmalert не может отправить алерты в Alertmanager (http://alertmanager:9093/api/v2/alerts)'
+              description: 'Цепочка доставки разорвана на участке vmalert -> Alertmanager.'
+              runbook: 'docker compose ps alertmanager; docker compose logs --tail=100 vmalert'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAlertNotifierErrors.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Метка service правила (vmalert) перекрывает метку цели (vmalert-logs), а исходное
+  # значение vmalert сохраняет как exported_service (при конфликте имён с РАЗНЫМИ
+  # значениями; см. labels в документации vmalert). Одинаковые значения — без exported_.
+  - name: vmalert-logs не перечитал правила -> VMAlertConfigReloadFailed warning
+    interval: 1m
+    input_series:
+      - series: 'vmalert_config_last_reload_successful{job="vmalert-logs", instance="vmalert-logs:8880", service="vmalert-logs"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-alerting
+        alertname: VMAlertConfigReloadFailed
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-selfmon-alerting
+        alertname: VMAlertConfigReloadFailed
+        exp_alerts:
+          - exp_labels:
+              job: vmalert-logs
+              instance: vmalert-logs:8880
+              severity: warning
+              service: vmalert
+              exported_service: vmalert-logs
+            exp_annotations:
+              summary: 'vmalert-logs: последняя перезагрузка правил неуспешна'
+              description: 'Работают старые правила.'
+              runbook: 'make lint; docker compose logs --tail=50 vmalert'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAlertConfigReloadFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # alertmanager_config_last_reload_successful = 0 дольше for: 1m.
+  - name: Alertmanager не перечитал конфиг -> AlertmanagerConfigReloadFailed warning
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_config_last_reload_successful{job="alertmanager", instance="alertmanager:9093"}'
+        values: "1x2 0x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-selfmon-alerting
+        alertname: AlertmanagerConfigReloadFailed
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: obs-selfmon-alerting
+        alertname: AlertmanagerConfigReloadFailed
+        exp_alerts:
+          - exp_labels:
+              job: alertmanager
+              instance: alertmanager:9093
+              severity: warning
+              service: alertmanager
+            exp_annotations:
+              summary: 'Alertmanager: последняя перезагрузка конфигурации неуспешна'
+              description: 'Работает старая конфигурация маршрутизации.'
+              runbook: 'make lint (amtool check-config); docker compose logs --tail=50 alertmanager'
+              runbook_url: 'https://grafana.lab.test/runbooks/AlertmanagerConfigReloadFailed.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Счётчик ошибок растёт на 1 в минуту: rate за 5m = 5/300.
+  - name: уведомления в Telegram не уходят -> AlertmanagerNotificationsFailing warning
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="alertmanager:9093", integration="telegram", reason="other"}'
+        values: "0x3 1+1x15"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-alerting
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 11m
+        groupname: obs-selfmon-alerting
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts:
+          - exp_labels:
+              integration: telegram
+              severity: warning
+              service: alertmanager
+            exp_annotations:
+              summary: 'Alertmanager: ошибки доставки через telegram'
+              description: 'Уведомления не доставляются (токен/chat_id, сеть, DNS).'
+              runbook: 'docker compose logs --tail=100 alertmanager | grep -i notify; README Troubleshooting #9'
+              runbook_url: 'https://grafana.lab.test/runbooks/AlertmanagerNotificationsFailing.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # loki_write_dropped_entries_total растёт с 4-й минуты; sum() снимает метки.
+  - name: Alloy теряет записи логов -> AlloyLogsDropped warning
+    interval: 1m
+    input_series:
+      - series: 'loki_write_dropped_entries_total{job="alloy", instance="alloy:12345", service="alloy"}'
+        values: "0x3 10+10x15"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-logs
+        alertname: AlloyLogsDropped
+        exp_alerts: []
+      - eval_time: 11m
+        groupname: obs-selfmon-logs
+        alertname: AlloyLogsDropped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: alloy
+            exp_annotations:
+              summary: 'Alloy отбрасывает записи логов'
+              description: 'loki.write не может доставить записи в VictoriaLogs.'
+              runbook: 'docker compose logs --tail=100 alloy | grep -i error'
+              runbook_url: 'https://grafana.lab.test/runbooks/AlloyLogsDropped.md'
+              dashboard_uid: 'obs-logs-explorer'
+
+  # Счётчик принятых строк стоит на месте 10 минут подряд (rate = 0, for: 10m).
+  - name: VictoriaLogs не принимает строки -> VictoriaLogsIngestionStalled warning
+    interval: 1m
+    input_series:
+      - series: 'vl_rows_ingested_total{job="victorialogs", instance="victorialogs:9428", service="victorialogs", type="jsonline"}'
+        values: "100x25"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-selfmon-logs
+        alertname: VictoriaLogsIngestionStalled
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: obs-selfmon-logs
+        alertname: VictoriaLogsIngestionStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: victorialogs
+            exp_annotations:
+              summary: 'VictoriaLogs не принимает логи 10+ минут'
+              description: 'Alloy не отправляет данные или VictoriaLogs отклоняет их.'
+              runbook: 'docker compose logs --tail=100 alloy; docker compose ps docker-socket-proxy'
+              runbook_url: 'https://grafana.lab.test/runbooks/VictoriaLogsIngestionStalled.md'
+              dashboard_uid: 'obs-logs-explorer'
+
+  # increase за 10m в 16m = 10 (сэмпл перед окном есть); for: 10m.
+  - name: ошибки scrape у vmagent -> VMAgentScrapeErrors info
+    interval: 1m
+    input_series:
+      - series: 'vm_promscrape_scrapes_failed_total{job="vmagent", instance="vmagent:8429", service="vmagent"}'
+        values: "0x3 1+1x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VMAgentScrapeErrors
+        exp_alerts: []
+      - eval_time: 16m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VMAgentScrapeErrors
+        exp_alerts:
+          - exp_labels:
+              job: vmagent
+              instance: vmagent:8429
+              severity: info
+              service: vmagent
+            exp_annotations:
+              summary: 'vmagent: ошибки scrape (10 за 10 минут)'
+              description: 'Какие-то цели отвечают с ошибками. Найти их: запрос up == 0 в VMUI (https://vm.<домен>/vmui/) или страница vmagent /targets через make tunnel (enable_debug_ports=true).'
+              runbook: 'Запрос в Grafana Explore: up == 0'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAgentScrapeErrors.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # deadman_url задан, запросы к сервису падают с 3-й минуты; for: 10m.
+  - name: внешний сервис не принимает пинги -> DeadManSwitchPingFailing warning
+    interval: 1m
+    input_series:
+      - series: 'obs_deadman_configured{job="node", instance="host.docker.internal:9100"}'
+        values: "1x20"
+      - series: 'obs_deadman_ping_ok{job="node", instance="host.docker.internal:9100"}'
+        values: "1x2 0x18"
+    alert_rule_test:
+      - eval_time: 8m
+        groupname: obs-selfmon-watchdog
+        alertname: DeadManSwitchPingFailing
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: obs-selfmon-watchdog
+        alertname: DeadManSwitchPingFailing
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Внешний dead man''s switch не получает пинги с host.docker.internal:9100'
+              description: 'scripts/deadman-ping.sh не может достучаться до внешнего heartbeat-сервиса: он поднимет инцидент «нет пингов», хотя стенд, возможно, жив.'
+              runbook: 'journalctl -u obs-deadman -n 20; make deadman-check; curl -sS -o /dev/null -w ''%{http_code}'' https://hc-ping.com'
+              runbook_url: 'https://grafana.lab.test/runbooks/DeadManSwitchPingFailing.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # deadman_url пуст: скрипт пишет только obs_deadman_configured 0, ping_ok нет.
+  - name: dead man's switch выключен -> DeadManSwitchPingFailing молчит
+    interval: 1m
+    input_series:
+      - series: 'obs_deadman_configured{job="node", instance="host.docker.internal:9100"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: obs-selfmon-watchdog
+        alertname: DeadManSwitchPingFailing
+        exp_alerts: []
+
+  # new_timeseries +200/мин, rows +1000/мин: 0.2 > 0.1; for: 15m.
+  - name: 20% вставок создают новые ряды -> VictoriaMetricsHighChurn warning
+    interval: 1m
+    input_series:
+      - series: 'vm_new_timeseries_created_total{job="victoriametrics", instance="victoriametrics:8428", service="victoriametrics"}'
+        values: "0+200x30"
+      - series: 'vm_rows_inserted_total{job="victoriametrics", instance="victoriametrics:8428", service="victoriametrics", type="promremotewrite"}'
+        values: "0+1000x30"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VictoriaMetricsHighChurn
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: obs-selfmon-victoriametrics
+        alertname: VictoriaMetricsHighChurn
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: victoriametrics
+            exp_annotations:
+              summary: 'Высокий churn рядов: 20% новых рядов'
+              description: 'Вероятно, высокая кардинальность меток (request_id/path в метриках?).'
+              runbook: 'VMUI -> Cardinality explorer (https://vm.<домен>/vmui/#/cardinality)'
+              runbook_url: 'https://grafana.lab.test/runbooks/VictoriaMetricsHighChurn.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Метка alertname ряда конфликтует с именем правила: vmalert сохраняет её как
+  # exported_alertname — по ней видно, КАКОЕ правило сломано. increase за 5m = 5; for: 5m.
+  - name: правило DemoAppDown не вычисляется -> VMAlertRuleEvaluationErrors warning
+    interval: 1m
+    input_series:
+      - series: 'vmalert_alerting_rules_errors_total{job="vmalert", instance="vmalert:8880", service="vmalert", group="obs-demo-app", alertname="DemoAppDown"}'
+        values: "0x3 1+1x15"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-selfmon-alerting
+        alertname: VMAlertRuleEvaluationErrors
+        exp_alerts: []
+      - eval_time: 11m
+        groupname: obs-selfmon-alerting
+        alertname: VMAlertRuleEvaluationErrors
+        exp_alerts:
+          - exp_labels:
+              job: vmalert
+              group: obs-demo-app
+              exported_alertname: DemoAppDown
+              severity: warning
+              service: vmalert
+            exp_annotations:
+              summary: 'vmalert: ошибки вычисления правил (группа obs-demo-app)'
+              description: 'Правило не вычисляется — алерт может молчать.'
+              runbook: 'https://vm.<домен>/vmalert/groups (ошибка в колонке Last error; правила по логам — make tunnel, :8881); make lint'
+              runbook_url: 'https://grafana.lab.test/runbooks/VMAlertRuleEvaluationErrors.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Счётчик неотправленных спанов растёт с 4-й минуты; for: 10m.
+  - name: Alloy не может отправить спаны -> AlloyTracesExportFailing warning
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_spans_total{job="alloy", instance="alloy:12345", service="alloy", exporter="otlphttp/victoriatraces"}'
+        values: "0x3 5+5x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-selfmon-logs
+        alertname: AlloyTracesExportFailing
+        exp_alerts: []
+      - eval_time: 16m
+        groupname: obs-selfmon-logs
+        alertname: AlloyTracesExportFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: alloy
+            exp_annotations:
+              summary: 'Alloy не может отправить спаны в VictoriaTraces'
+              description: 'otelcol.exporter.otlphttp получает ошибки: VictoriaTraces недоступна или отклоняет данные. Трейсы теряются после исчерпания очереди.'
+              runbook: 'docker compose ps victoriatraces; docker compose logs --tail=100 alloy | grep -i otlp'
+              runbook_url: 'https://grafana.lab.test/runbooks/AlloyTracesExportFailing.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # memory_limiter отклоняет спаны с 4-й минуты; for: 10m.
+  - name: Alloy отклоняет входящие спаны -> AlloyTracesRefused warning
+    interval: 1m
+    input_series:
+      - series: 'otelcol_receiver_refused_spans_total{job="alloy", instance="alloy:12345", service="alloy", receiver="otlp"}'
+        values: "0x3 5+5x20"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: obs-selfmon-logs
+        alertname: AlloyTracesRefused
+        exp_alerts: []
+      - eval_time: 16m
+        groupname: obs-selfmon-logs
+        alertname: AlloyTracesRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: alloy
+            exp_annotations:
+              summary: 'Alloy отклоняет входящие спаны (memory_limiter или ошибки приёма)'
+              description: 'Приложение отправляет спаны быстрее, чем Alloy успевает их обработать в пределах лимита памяти.'
+              runbook: 'Снизьте OTEL_TRACES_SAMPLE_RATIO или TRAFFIC_RPS; увеличьте mem_limit alloy и limit в memory_limiter'
+              runbook_url: 'https://grafana.lab.test/runbooks/AlloyTracesRefused.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Таймер отработал по минуте до 8-й (отметка росла), затем встал: с 18-й минуты окно
+  # [10m] целиком лежит в застывшем участке -> changes() == 0, через for: 5m — firing.
+  # Значения относительные: правило не зависит от абсолютного времени, поэтому проверяемо.
+  - name: таймер dead man's switch встал -> DeadManSwitchTimerStalled warning
+    interval: 1m
+    input_series:
+      - series: 'obs_deadman_last_run_timestamp_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "1+1x8 9x40"
+    alert_rule_test:
+      - eval_time: 12m
+        groupname: obs-selfmon-watchdog
+        alertname: DeadManSwitchTimerStalled
+        exp_alerts: []
+      - eval_time: 25m
+        groupname: obs-selfmon-watchdog
+        alertname: DeadManSwitchTimerStalled
+        exp_alerts:
+          - exp_labels:
+              job: node
+              instance: host.docker.internal:9100
+              severity: warning
+            exp_annotations:
+              summary: 'Таймер dead man''s switch не запускался больше 10 минут на host.docker.internal:9100'
+              description: 'obs-deadman.timer не отработал ни разу за окно: метрики obs_deadman_* застыли, внешнему сервису пинги не уходят. Он поднимет инцидент по пропаже пингов, но изнутри стенд выглядит здоровым.'
+              runbook: 'systemctl list-timers obs-deadman.timer; journalctl -u obs-deadman -n 20; make deadman-check'
+              runbook_url: 'https://grafana.lab.test/runbooks/DeadManSwitchTimerStalled.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Негативный кейс: таймер идёт, отметка растёт каждую минуту — алерт молчит всегда.
+  - name: таймер dead man's switch работает -> DeadManSwitchTimerStalled молчит
+    interval: 1m
+    input_series:
+      - series: 'obs_deadman_last_run_timestamp_seconds{job="node", instance="host.docker.internal:9100"}'
+        values: "1+1x40"
+    alert_rule_test:
+      - eval_time: 25m
+        groupname: obs-selfmon-watchdog
+        alertname: DeadManSwitchTimerStalled
+        exp_alerts: []

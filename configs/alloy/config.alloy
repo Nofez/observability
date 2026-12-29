@@ -1,0 +1,247 @@
+// =============================================================================
+// configs/alloy/config.alloy — сбор логов в VictoriaLogs (Loki push API)
+// и приём трейсов OTLP с отправкой в VictoriaTraces.
+//
+// Источники логов:
+//   1. Docker-контейнеры — через docker-socket-proxy (только GET /containers*),
+//      метки: service (Compose), container, stream, compose_project, host.
+//   2. systemd journald VM (включая sshd/sudo — аналог auth.log): unit,
+//      syslog_identifier, detected_level, host.
+// Обработка: JSON-парсинг (stage.json) и logfmt-regex -> метка detected_level;
+// отброс шумных health-check строк nginx.
+// VictoriaLogs сам разбирает JSON-строку сообщения в отдельные поля
+// (request_id, trace_id, status, duration_ms и другие), метки Loki — stream-поля.
+//
+// Трейсы: OTLP gRPC :4317 / HTTP :4318 (demo-app в сети app) -> memory_limiter ->
+// batch -> OTLP/HTTP в VictoriaTraces (/insert/opentelemetry/v1/traces).
+// Все компоненты — уровня generally-available (--stability.level в compose).
+// =============================================================================
+
+logging {
+  level  = "info"
+  format = "json"
+}
+
+// ----------------------------- Docker --------------------------------------
+discovery.docker "containers" {
+  host             = "tcp://docker-socket-proxy:2375"
+  refresh_interval = "15s"
+}
+
+discovery.relabel "containers" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+}
+
+loki.source.docker "containers" {
+  host             = "tcp://docker-socket-proxy:2375"
+  targets          = discovery.docker.containers.targets
+  relabel_rules    = discovery.relabel.containers.rules
+  labels           = { "job" = "docker", "host" = sys.env("STACK_PREFIX") + "-vm" }
+  refresh_interval = "15s"
+  forward_to       = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+  // Шумные строки healthcheck nginx не храним.
+  stage.drop {
+    expression          = ".*\"uri\":\"/nginx-health\".*"
+    drop_counter_reason = "nginx_healthcheck"
+  }
+
+  // JSON-логи (demo-app, nginx access, VictoriaMetrics/VictoriaLogs/Grafana/Alloy).
+  stage.json {
+    expressions = { json_level = "level", json_lvl = "lvl" }
+  }
+
+  // logfmt-логи (Alertmanager, exporter'ы): level=info.
+  stage.regex {
+    expression = "(?:^|\\s)level=(?P<logfmt_level>[a-zA-Z]+)"
+  }
+
+  // Первый найденный уровень -> detected_level (только стандартный text/template).
+  stage.template {
+    source   = "detected_level"
+    template = "{{ if .json_level }}{{ .json_level }}{{ else if .json_lvl }}{{ .json_lvl }}{{ else if .logfmt_level }}{{ .logfmt_level }}{{ else }}unknown{{ end }}"
+  }
+
+  // Нормализация: нижний регистр и единые имена уровней.
+  stage.template {
+    source   = "detected_level"
+    template = "{{ $l := ToLower .Value }}{{ if eq $l \"warning\" }}warn{{ else if eq $l \"err\" }}error{{ else if eq $l \"critical\" }}fatal{{ else }}{{ $l }}{{ end }}"
+  }
+
+  stage.labels {
+    values = { detected_level = "" }
+  }
+
+  // nginx access-лог: ответы 5xx помечаем как error (перекрывает level=info).
+  stage.match {
+    selector = "{service=\"nginx\"} |~ \"\\\"status\\\":5\""
+
+    stage.static_labels {
+      values = { detected_level = "error" }
+    }
+  }
+
+  forward_to = [loki.write.victorialogs.receiver]
+}
+
+// ----------------------------- journald -------------------------------------
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "syslog_identifier"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "detected_level"
+  }
+
+  rule {
+    source_labels = ["__journal__hostname"]
+    target_label  = "host"
+  }
+}
+
+loki.source.journal "system" {
+  path          = "/var/log/journal"
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { "job" = "systemd-journal" }
+  forward_to    = [loki.process.journal.receiver]
+}
+
+// Уровни journald (err, warning, crit, notice...) -> те же имена, что у Docker-логов
+// (error, warn, fatal, info): одинаковые фильтры detected_level в дашбордах и
+// LogsQL-алертах (configs/vmalert/rules-logs). Уровень уже стоит в МЕТКЕ (relabel
+// выше), поэтому переименование — stage.match по метке + static_labels.
+loki.process "journal" {
+  stage.match {
+    selector = "{detected_level=\"err\"}"
+
+    stage.static_labels {
+      values = { detected_level = "error" }
+    }
+  }
+
+  stage.match {
+    selector = "{detected_level=\"warning\"}"
+
+    stage.static_labels {
+      values = { detected_level = "warn" }
+    }
+  }
+
+  stage.match {
+    selector = "{detected_level=~\"crit|alert|emerg\"}"
+
+    stage.static_labels {
+      values = { detected_level = "fatal" }
+    }
+  }
+
+  stage.match {
+    selector = "{detected_level=\"notice\"}"
+
+    stage.static_labels {
+      values = { detected_level = "info" }
+    }
+  }
+
+  // Записи без PRIORITY (метки нет) — info, как раньше в шаблоне Docker-логов.
+  stage.match {
+    selector = "{job=\"systemd-journal\", detected_level=\"\"}"
+
+    stage.static_labels {
+      values = { detected_level = "info" }
+    }
+  }
+
+  forward_to = [loki.write.victorialogs.receiver]
+}
+
+// ----------------------------- VictoriaLogs ---------------------------------
+// _msg_field: какое поле разобранного JSON станет сообщением (_msg); для
+// не-JSON строк остаётся исходный текст (_msg). Без этого записи без поля
+// _msg получили бы заглушку -defaultMsgValue.
+loki.write "victorialogs" {
+  endpoint {
+    url                 = "http://victorialogs:9428/insert/loki/api/v1/push?_msg_field=msg,message,log,_msg"
+    batch_wait          = "2s"
+    batch_size          = "1MiB"
+    min_backoff_period  = "500ms"
+    max_backoff_period  = "1m"
+    max_backoff_retries = 20
+  }
+}
+
+// ----------------------------- Трейсы (OTLP) --------------------------------
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces = [otelcol.processor.memory_limiter.default.input]
+  }
+}
+
+// Защита Alloy от OOM при всплеске спанов (mem_limit контейнера — 384m).
+otelcol.processor.memory_limiter "default" {
+  check_interval = "1s"
+  limit          = "160MiB"
+  spike_limit    = "48MiB"
+
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  timeout         = "2s"
+  send_batch_size = 512
+
+  output {
+    traces = [otelcol.exporter.otlphttp.victoriatraces.input]
+  }
+}
+
+// Экспортер добавляет к endpoint путь /v1/traces.
+otelcol.exporter.otlphttp "victoriatraces" {
+  client {
+    endpoint = "http://victoriatraces:10428/insert/opentelemetry"
+  }
+}

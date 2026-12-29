@@ -1,0 +1,20 @@
+# =============================================================================
+# cloud-init/network-config.example — Netplan v2 для NoCloud.
+# Схема по умолчанию: 2 сетевых адаптера VM.
+#   1) NAT       — выход в интернет (DHCP), в VirtualBox обычно enp0s3;
+#   2) Host-Only — статический IP 192.168.56.10/24, в VirtualBox обычно enp0s8.
+# В KVM/libvirt имена другие (enp1s0, enp2s0) — проверьте `ip -br link` и
+# замените имена интерфейсов ниже. Для Bridged-режима оставьте один адаптер
+# со статическим адресом из вашей LAN + gateway и nameservers.
+# ГДЕ МЕНЯТЬ IP: здесь + terraform/terraform.tfvars (vm_host) + make.env (VM_IP).
+# =============================================================================
+version: 2
+ethernets:
+  enp0s3:
+    dhcp4: true
+    dhcp4-overrides:
+      route-metric: 100
+  enp0s8:
+    dhcp4: false
+    addresses:
+      - 192.168.56.10/24

@@ -1,0 +1,119 @@
+# =============================================================================
+# tests/vmalert/containers.test.yml — unit-тесты правил (vmalert-tool unittest, make test).
+# Ряды recording rules подаются напрямую: recording.yml здесь не подключён.
+# =============================================================================
+rule_files:
+  - ../../configs/vmalert/rules/alerts-containers.yml
+
+evaluation_interval: 1m
+
+tests:
+
+  # 95 % от mem_limit дольше for: 5m; метка service — в summary.
+  - name: контейнер у лимита памяти -> ContainerMemoryNearLimit warning
+    interval: 1m
+    input_series:
+      - series: 'service:container_memory_limit:ratio{service="grafana"}'
+        values: "0.95x10"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: obs-containers
+        alertname: ContainerMemoryNearLimit
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: obs-containers
+        alertname: ContainerMemoryNearLimit
+        exp_alerts:
+          - exp_labels:
+              service: grafana
+              severity: warning
+            exp_annotations:
+              summary: 'grafana: память 95% от mem_limit'
+              description: 'Контейнер близок к OOM-kill по лимиту cgroup.'
+              runbook: 'docker stats --no-stream; увеличьте mem_limit сервиса grafana в docker-compose.yml'
+              runbook_url: 'https://grafana.lab.test/runbooks/ContainerMemoryNearLimit.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # container_oom_events_total вырос на 1; метки service и name — в аннотациях.
+  - name: OOM в контейнере -> ContainerOomKilled warning
+    interval: 1m
+    input_series:
+      - series: 'container_oom_events_total{job="cadvisor", instance="cadvisor:8080", service="postgres", name="obs-postgres-1"}'
+        values: "0x3 1x6"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: obs-containers
+        alertname: ContainerOomKilled
+        exp_alerts: []
+      - eval_time: 5m
+        groupname: obs-containers
+        alertname: ContainerOomKilled
+        exp_alerts:
+          - exp_labels:
+              job: cadvisor
+              instance: cadvisor:8080
+              service: postgres
+              name: obs-postgres-1
+              severity: warning
+            exp_annotations:
+              summary: 'postgres: OOM-события в контейнере'
+              description: 'Процесс внутри контейнера obs-postgres-1 убит по лимиту памяти.'
+              runbook: 'docker inspect obs-postgres-1 --format ''{{.State.OOMKilled}}''; поднимите mem_limit'
+              runbook_url: 'https://grafana.lab.test/runbooks/ContainerOomKilled.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # Ряд начинается задолго до окна [15m]: changes() считает от сэмпла перед окном,
+  # без неоднозначности первого значения. В 20m изменений нет, в 24m — три.
+  - name: три перезапуска за 15 минут -> ContainerRestartLoop warning
+    interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{job="cadvisor", instance="cadvisor:8080", service="demo-app", name="obs-demo-app-1"}'
+        values: "100x20 200 300 400 400 400"
+    alert_rule_test:
+      - eval_time: 20m
+        groupname: obs-containers
+        alertname: ContainerRestartLoop
+        exp_alerts: []
+      - eval_time: 24m
+        groupname: obs-containers
+        alertname: ContainerRestartLoop
+        exp_alerts:
+          - exp_labels:
+              job: cadvisor
+              instance: cadvisor:8080
+              service: demo-app
+              name: obs-demo-app-1
+              severity: warning
+            exp_annotations:
+              summary: 'demo-app: контейнер перезапускался 3 раз за 15 минут'
+              description: 'Похоже на crash loop.'
+              runbook: 'docker compose logs --tail=200 demo-app; docker compose ps'
+              runbook_url: 'https://grafana.lab.test/runbooks/ContainerRestartLoop.md'
+              dashboard_uid: 'obs-lab-overview'
+
+  # throttled +60/мин, periods +100/мин: доля 0.6 > 0.5; for: 15m.
+  - name: 60% CFS-периодов с троттлингом -> ContainerCpuThrottlingHigh warning
+    interval: 1m
+    input_series:
+      - series: 'container_cpu_cfs_throttled_periods_total{job="cadvisor", service="demo-app", name="obs-demo-app-1"}'
+        values: "0+60x30"
+      - series: 'container_cpu_cfs_periods_total{job="cadvisor", service="demo-app", name="obs-demo-app-1"}'
+        values: "0+100x30"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: obs-containers
+        alertname: ContainerCpuThrottlingHigh
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: obs-containers
+        alertname: ContainerCpuThrottlingHigh
+        exp_alerts:
+          - exp_labels:
+              service: demo-app
+              severity: warning
+            exp_annotations:
+              summary: 'demo-app: CPU-троттлинг 60% периодов'
+              description: 'Лимит cpus слишком мал для текущей нагрузки.'
+              runbook: 'Увеличьте cpus сервиса demo-app или снизьте нагрузку (TRAFFIC_RPS)'
+              runbook_url: 'https://grafana.lab.test/runbooks/ContainerCpuThrottlingHigh.md'
+              dashboard_uid: 'obs-lab-overview'

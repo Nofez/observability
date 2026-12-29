@@ -1,0 +1,240 @@
+{
+  "uid": "obs-lab-overview",
+  "title": "Lab Overview — VM & Containers",
+  "description": "Хост (node_exporter), контейнеры (cAdvisor), состояние целей и активные алерты.",
+  "tags": ["obs-lab", "overview", "node", "containers"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": { "from": "now-3h", "to": "now" },
+  "links": [
+    { "title": "Demo App — RED", "type": "link", "url": "/d/obs-demo-red", "icon": "dashboard" },
+    { "title": "Logs Explorer", "type": "link", "url": "/d/obs-logs-explorer", "icon": "doc" },
+    { "title": "SLO & error budget", "type": "link", "url": "/d/obs-demo-slo", "icon": "dashboard" }
+  ],
+  "templating": { "list": [] },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "name": "Firing alerts",
+        "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+        "enable": true,
+        "iconColor": "red",
+        "expr": "ALERTS{alertstate=\"firing\", alertname!~\"Watchdog|LogsWatchdog\"}",
+        "titleFormat": "{{alertname}}",
+        "textFormat": "{{severity}} {{service}} {{instance}}",
+        "useValueForTime": false,
+        "step": "60s"
+      },
+      {
+        "name": "Deployments",
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "iconColor": "blue",
+        "target": { "type": "tags", "tags": ["deploy"], "limit": 100, "matchAny": true }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Uptime VM",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "time() - node_boot_time_seconds{job=\"node\"}", "instant": true } ],
+      "fieldConfig": { "defaults": { "unit": "dtdurations", "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 2, "type": "gauge", "title": "CPU",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "instance:node_cpu_utilisation:ratio" } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1,
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.7 }, { "color": "red", "value": 0.85 } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showThresholdMarkers": true, "showThresholdLabels": false }
+    },
+    {
+      "id": 3, "type": "gauge", "title": "RAM",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "instance:node_memory_utilisation:ratio" } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1,
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.8 }, { "color": "red", "value": 0.9 } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showThresholdMarkers": true, "showThresholdLabels": false }
+    },
+    {
+      "id": 4, "type": "gauge", "title": "Root FS used",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "1 - instance:node_filesystem_avail:ratio{mountpoint=\"/\"}" } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1,
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.85 }, { "color": "red", "value": 0.95 } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showThresholdMarkers": true, "showThresholdLabels": false }
+    },
+    {
+      "id": 5, "type": "stat", "title": "Clock offset (NTP)",
+      "description": "Смещение системных часов VM. Скачки после сна/снапшота VM исправляет chrony (makestep).",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "abs(node_timex_offset_seconds{job=\"node\"})" } ],
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 4,
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.05 }, { "color": "red", "value": 1 } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "value" }
+    },
+    {
+      "id": 6, "type": "stat", "title": "Firing alerts",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "count(ALERTS{alertstate=\"firing\", alertname!~\"Watchdog|LogsWatchdog\"}) or vector(0)" } ],
+      "fieldConfig": { "defaults": { "unit": "none",
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "CPU by mode",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{mode}}",
+        "expr": "sum by (mode) (rate(node_cpu_seconds_total{job=\"node\", mode!=\"idle\"}[$__rate_interval])) / scalar(count(node_cpu_seconds_total{job=\"node\", mode=\"idle\"}))" } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 30, "lineWidth": 1, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "Memory",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        { "refId": "A", "legendFormat": "used", "expr": "node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}" },
+        { "refId": "B", "legendFormat": "cache+buffers", "expr": "node_memory_Cached_bytes{job=\"node\"} + node_memory_Buffers_bytes{job=\"node\"}" },
+        { "refId": "C", "legendFormat": "available", "expr": "node_memory_MemAvailable_bytes{job=\"node\"}" },
+        { "refId": "D", "legendFormat": "swap used", "expr": "node_memory_SwapTotal_bytes{job=\"node\"} - node_memory_SwapFree_bytes{job=\"node\"}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 9, "type": "bargauge", "title": "Disk usage by mountpoint",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{mountpoint}}", "expr": "1 - instance:node_filesystem_avail:ratio", "instant": true } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1,
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.85 }, { "color": "red", "value": 0.95 } ] } }, "overrides": [] },
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "showUnfilled": true,
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "Disk IO",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        { "refId": "A", "legendFormat": "read", "expr": "sum(rate(node_disk_read_bytes_total{job=\"node\"}[$__rate_interval]))" },
+        { "refId": "B", "legendFormat": "write", "expr": "sum(rate(node_disk_written_bytes_total{job=\"node\"}[$__rate_interval]))" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Bps", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "Network (physical NICs)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        { "refId": "A", "legendFormat": "rx {{device}}", "expr": "sum by (device) (rate(node_network_receive_bytes_total{job=\"node\"}[$__rate_interval]))" },
+        { "refId": "B", "legendFormat": "tx {{device}}", "expr": "sum by (device) (rate(node_network_transmit_bytes_total{job=\"node\"}[$__rate_interval]))" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Bps", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 12, "type": "timeseries", "title": "Load average",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        { "refId": "A", "legendFormat": "load1", "expr": "node_load1{job=\"node\"}" },
+        { "refId": "B", "legendFormat": "load5", "expr": "node_load5{job=\"node\"}" },
+        { "refId": "C", "legendFormat": "load15", "expr": "node_load15{job=\"node\"}" },
+        { "refId": "D", "legendFormat": "vCPU", "expr": "count(node_cpu_seconds_total{job=\"node\", mode=\"idle\"})" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 0, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 13, "type": "timeseries", "title": "Container CPU (cores) by service",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{service}}",
+        "expr": "sum by (service) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\", service!=\"\"}[$__rate_interval]))" } ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 14, "type": "timeseries", "title": "Container memory (working set)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{service}}", "expr": "service:container_memory_working_set:bytes" } ],
+      "fieldConfig": { "defaults": { "unit": "bytes", "min": 0,
+        "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 15, "type": "bargauge", "title": "Container memory vs mem_limit",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "legendFormat": "{{service}}", "expr": "service:container_memory_limit:ratio", "instant": true } ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1,
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.75 }, { "color": "red", "value": 0.9 } ] } }, "overrides": [] },
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "showUnfilled": true,
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 16, "type": "table", "title": "Scrape targets",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "up", "format": "table", "instant": true } ],
+      "transformations": [
+        { "id": "organize", "options": { "excludeByName": { "Time": true, "__name__": true, "env": true, "lab": true }, "renameByName": { "Value": "state" } } },
+        { "id": "sortBy", "options": { "sort": [ { "field": "state", "desc": false } ] } }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [
+        { "matcher": { "id": "byName", "options": "state" }, "properties": [
+          { "id": "mappings", "value": [ { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } } ] },
+          { "id": "custom.cellOptions", "value": { "type": "color-background" } }
+        ] }
+      ] },
+      "options": { "showHeader": true, "cellHeight": "sm" }
+    },
+    {
+      "id": 17, "type": "table", "title": "Firing alerts (vmalert -> ALERTS)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 37 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [ { "refId": "A", "expr": "ALERTS{alertstate=\"firing\", alertname!~\"Watchdog|LogsWatchdog\"}", "format": "table", "instant": true } ],
+      "transformations": [
+        { "id": "organize", "options": { "excludeByName": { "Time": true, "Value": true, "__name__": true, "alertstate": true, "lab": true } } }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [
+        { "matcher": { "id": "byName", "options": "severity" }, "properties": [
+          { "id": "mappings", "value": [ { "type": "value", "options": { "critical": { "color": "red" }, "warning": { "color": "orange" }, "info": { "color": "blue" } } } ] },
+          { "id": "custom.cellOptions", "value": { "type": "color-text" } }
+        ] }
+      ] },
+      "options": { "showHeader": true, "cellHeight": "sm" }
+    }
+  ]
+}

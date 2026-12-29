@@ -1,0 +1,3 @@
+# ci/label-allowlist.txt — метки с неограниченным доменом, разрешённые осознанно.
+# Формат: источник метка  # почему это безопасно (scripts/label-lint.sh)
+app:app_chaos_cardinality_series series_id  # только для make chaos-cardinality: взрыв кардинальности намеренный, его ограничивает series_limit: 2000 у job demo-app

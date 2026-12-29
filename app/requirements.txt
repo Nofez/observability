@@ -1,0 +1,14 @@
+# Зависимости демо-приложения (точные версии; обновление: Renovate, см. renovate.json).
+fastapi==0.116.1
+pydantic==2.11.7
+uvicorn==0.35.0
+psycopg[binary]==3.2.9
+psycopg-pool==3.2.6
+prometheus-client==0.22.1
+# OpenTelemetry (трейсы -> Alloy OTLP/HTTP -> VictoriaTraces).
+# Ядро (api/sdk/exporter) и contrib-инструментация выпускаются парами:
+# 1.46.1 <-> 0.67b1 (opentelemetry-semantic-conventions закреплён этими пакетами).
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1

@@ -1,0 +1,15 @@
+# =============================================================================
+# ci/detection-jobs.txt — job-ы для алертов, у которых scripts/detection-model.sh
+# не может разрешить job ни в выражении, ни через recording rules. Без записи
+# здесь модель падает (make lint: model) вместо того, чтобы молча подставить
+# глобальный scrape_interval и занизить границу (ревью 1.3).
+# Формат: Алерт  job[,job2]|-|*vmagent  # почему
+#   -        — scrape нет (данные пишутся прямо в TSDB);
+#   *vmagent — все job-ы vmagent.yml (служебные метрики есть у каждой цели); S — худший интервал.
+# Лучший фикс — назвать job в селекторе правила; запись здесь — только когда это невозможно.
+# =============================================================================
+ChaosE2ETest                     -  # триггер obs_chaos_e2e_trigger пишет chaos-test.sh через import API
+VMComponentErrorLogs             victoriametrics,vmagent,vmalert,vmalert-logs,victorialogs,victoriatraces  # vm_log_messages_total отдают все компоненты Victoria*
+ScrapeTargetSeriesLimitExceeded  *vmagent  # scrape_series_* vmagent создаёт для каждой цели
+ScrapeTargetSeriesNearLimit      *vmagent  # то же
+TlsCertExpiringSoon              blackbox-http,blackbox-http-auth  # probe_ssl_* — у HTTP-проб; scope="external" правило исключает

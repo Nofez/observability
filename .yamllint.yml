@@ -1,0 +1,28 @@
+# yamllint: базовые правила + послабления под docker-compose/конфиги стека.
+extends: default
+
+yaml-files:
+  - "*.yml"
+  - "*.yaml"
+  - ".yamllint.yml"
+
+ignore: |
+  terraform/.terraform/
+  .ci-tmp/
+  .trivycache/
+  backups/
+
+rules:
+  document-start: disable
+  line-length:
+    max: 220
+    level: warning
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  indentation:
+    spaces: 2
+    indent-sequences: true

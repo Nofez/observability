@@ -1,0 +1,46 @@
+{{/* configs/alertmanager/templates/email.tmpl — письма офлайн-режима (Mailpit). */}}
+
+{{ define "email.obs.subject" -}}
+[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}{{ with .CommonLabels.severity }} ({{ . }}){{ end }}{{ with .CommonLabels.test_id }} test_id={{ . }}{{ end }}
+{{- end }}
+
+{{ define "email.obs.text" -}}
+Status: {{ .Status | toUpper }}
+Alert:  {{ .CommonLabels.alertname }}
+{{ range .Alerts -}}
+----------------------------------------
+[{{ .Status | toUpper }}] {{ .Annotations.summary }}
+{{ .Annotations.description }}
+Labels:
+{{ range .Labels.SortedPairs }}  {{ .Name }} = {{ .Value }}
+{{ end -}}
+Since:  {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+{{ if eq .Status "resolved" }}Resolved: {{ .EndsAt.Format "2006-01-02 15:04:05 MST" }}
+{{ end -}}
+Runbook: {{ .Annotations.runbook }}
+{{ with .Annotations.runbook_url }}Runbook URL: {{ . }}
+{{ end -}}
+Source:  {{ .GeneratorURL }}
+{{ end -}}
+Alertmanager: {{ .ExternalURL }}
+{{- end }}
+
+{{ define "email.obs.html" -}}
+<!DOCTYPE html>
+<html><body style="font-family: sans-serif;">
+<h2 style="color: {{ if eq .Status "firing" }}#c0392b{{ else }}#27ae60{{ end }};">
+  [{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}
+</h2>
+{{ range .Alerts }}
+<hr>
+<p><b>{{ .Annotations.summary }}</b><br>{{ .Annotations.description }}</p>
+<table border="1" cellpadding="4" cellspacing="0">
+{{ range .Labels.SortedPairs }}<tr><td>{{ .Name }}</td><td>{{ .Value }}</td></tr>
+{{ end }}
+</table>
+<p>Since: {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}{{ if eq .Status "resolved" }}<br>Resolved: {{ .EndsAt.Format "2006-01-02 15:04:05 MST" }}{{ end }}</p>
+<p>Runbook: {{ .Annotations.runbook }}{{ with .Annotations.runbook_url }}<br><a href="{{ . }}">Runbook (подробно)</a>{{ end }}<br><a href="{{ .GeneratorURL }}">Source</a></p>
+{{ end }}
+<p><a href="{{ .ExternalURL }}">Alertmanager</a></p>
+</body></html>
+{{- end }}

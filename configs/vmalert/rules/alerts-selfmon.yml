@@ -1,0 +1,450 @@
+# =============================================================================
+# alerts-selfmon.yml — self-monitoring самого стека наблюдаемости.
+# Ограничение (честно): если упадёт VictoriaMetrics или vmalert, правила не
+# вычисляются вовсе — для этого есть Watchdog (heartbeat, см. README) и
+# scripts/verify.sh. Падение vmagent ловит независимый job vmagent-watchdog
+# (встроенный scraper VictoriaMetrics, configs/victoriametrics/scrape.yml).
+# =============================================================================
+groups:
+  - name: obs-selfmon-targets
+    interval: 30s
+    rules:
+      - alert: VMAgentDown
+        expr: up{job="vmagent-watchdog"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: vmagent
+        annotations:
+          summary: "vmagent недоступен — сбор метрик остановлен"
+          description: "Независимый scraper VictoriaMetrics не может достучаться до vmagent:8429."
+          runbook: "docker compose ps vmagent; docker compose logs --tail=100 vmagent"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAgentDown.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: MonitoringComponentDown
+        expr: up{job=~"victoriametrics|vmalert|vmalert-logs|alertmanager|victorialogs|victoriatraces|grafana|alloy"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Компонент мониторинга {{ $labels.job }} недоступен"
+          description: "{{ $labels.instance }} не отвечает на scrape 2 минуты."
+          runbook: "docker compose ps {{ $labels.service }}; docker compose logs --tail=100 {{ $labels.service }}"
+          runbook_url: "{{ $externalURL }}/runbooks/MonitoringComponentDown.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ExporterDown
+        expr: up{job=~"cadvisor|blackbox-exporter"} == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Экспортер {{ $labels.job }} недоступен"
+          description: "Часть метрик (контейнеры или синтетика) не собирается."
+          runbook: "docker compose ps; docker compose logs --tail=100 {{ $labels.job }}"
+          runbook_url: "{{ $externalURL }}/runbooks/ExporterDown.md"
+          dashboard_uid: obs-lab-overview
+
+  - name: obs-selfmon-victoriametrics
+    interval: 30s
+    rules:
+      - alert: VMAgentRemoteWriteBacklog
+        expr: sum(vm_persistentqueue_bytes_pending{job="vmagent"}) > 10 * 1024 * 1024
+        for: 10m
+        labels:
+          severity: warning
+          service: vmagent
+        annotations:
+          summary: "vmagent копит данные в дисковом буфере: {{ $value | humanize1024 }}B"
+          description: "VictoriaMetrics не успевает принимать или недоступна; данные буферизуются на диск."
+          runbook: "docker compose ps victoriametrics; проверьте -remoteWrite.maxDiskUsagePerURL"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAgentRemoteWriteBacklog.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMAgentPersistentQueueDropping
+        expr: sum(increase(vm_persistentqueue_bytes_dropped_total{job="vmagent"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          service: vmagent
+        annotations:
+          summary: "vmagent теряет данные: дисковый буфер переполнен"
+          description: "Превышен VMAGENT_MAX_DISK_USAGE — старые данные отбрасываются."
+          runbook: "Восстановите VictoriaMetrics; при необходимости увеличьте VMAGENT_MAX_DISK_USAGE"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAgentPersistentQueueDropping.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMAgentScrapeErrors
+        expr: increase(vm_promscrape_scrapes_failed_total{job="vmagent"}[10m]) > 0
+        for: 10m
+        labels:
+          severity: info
+          service: vmagent
+        annotations:
+          summary: "vmagent: ошибки scrape ({{ $value | printf \"%.0f\" }} за 10 минут)"
+          description: "Какие-то цели отвечают с ошибками. Найти их: запрос up == 0 в VMUI (https://vm.<домен>/vmui/) или страница vmagent /targets через make tunnel (enable_debug_ports=true)."
+          runbook: "Запрос в Grafana Explore: up == 0"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAgentScrapeErrors.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VictoriaMetricsDiskLow
+        expr: vm_free_disk_space_bytes{job="victoriametrics"} < 2 * 1024 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+          service: victoriametrics
+        annotations:
+          summary: "VictoriaMetrics: свободно {{ $value | humanize1024 }}B"
+          description: "При < 1GB VictoriaMetrics перейдёт в read-only."
+          runbook: "df -h; уменьшите VM_RETENTION; очистите старые бэкапы"
+          runbook_url: "{{ $externalURL }}/runbooks/VictoriaMetricsDiskLow.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VictoriaMetricsHighChurn
+        expr: |
+          sum(rate(vm_new_timeseries_created_total{job="victoriametrics"}[5m]))
+            /
+          sum(rate(vm_rows_inserted_total{job="victoriametrics"}[5m])) > 0.1
+        for: 15m
+        labels:
+          severity: warning
+          service: victoriametrics
+        annotations:
+          summary: "Высокий churn рядов: {{ $value | humanizePercentage }} новых рядов"
+          description: "Вероятно, высокая кардинальность меток (request_id/path в метриках?)."
+          runbook: "VMUI -> Cardinality explorer (https://vm.<домен>/vmui/#/cardinality)"
+          runbook_url: "{{ $externalURL }}/runbooks/VictoriaMetricsHighChurn.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VictoriaMetricsRowsIgnored
+        expr: sum by (reason) (increase(vm_rows_ignored_total{job="victoriametrics"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: victoriametrics
+        annotations:
+          summary: "VictoriaMetrics отбрасывает строки: причина {{ $labels.reason }}"
+          description: "Часть входящих данных не сохраняется."
+          runbook: "docker compose logs victoriametrics | grep -i ignor"
+          runbook_url: "{{ $externalURL }}/runbooks/VictoriaMetricsRowsIgnored.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMComponentErrorLogs
+        expr: sum by (job) (increase(vm_log_messages_total{level="error"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: ошибки в логах ({{ $value | printf \"%.0f\" }} за 5 минут)"
+          description: "Компонент VictoriaMetrics-стека пишет ERROR."
+          runbook: "Logs Explorer: {service=\"{{ $labels.job }}\"} level:=error"
+          runbook_url: "{{ $externalURL }}/runbooks/VMComponentErrorLogs.md"
+          dashboard_uid: obs-logs-explorer
+
+  # Защита от взрыва кардинальности (README 2.8): лимиты vmagent срабатывают
+  # раньше, чем TSDB раздует память и диск, — эти алерты говорят, что лимит
+  # близко или уже отрезает новые ряды. Сценарий проверки: make chaos-cardinality.
+  - name: obs-selfmon-cardinality
+    interval: 30s
+    rules:
+      - alert: ScrapeTargetSeriesLimitExceeded
+        expr: max by (job, instance, service) (max_over_time(scrape_series_limit_samples_dropped[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: target превысил лимит рядов, новые ряды отбрасываются"
+          description: "{{ $labels.instance }} отдаёт больше уникальных рядов, чем разрешает series_limit; за scrape отброшено до {{ $value | printf \"%.0f\" }} сэмплов."
+          runbook: "VMUI -> Cardinality explorer (https://vm.<домен>/vmui/#/cardinality) с фильтром по job; топ метрик target — в runbook"
+          runbook_url: "{{ $externalURL }}/runbooks/ScrapeTargetSeriesLimitExceeded.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: ScrapeTargetSeriesNearLimit
+        expr: |
+          max by (job, instance, service) (scrape_series_current / scrape_series_limit) > 0.8
+            unless on (job, instance)
+          max by (job, instance) (max_over_time(scrape_series_limit_samples_dropped[5m])) > 0
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.job }}: использовано {{ $value | humanizePercentage }} лимита рядов target"
+          description: "{{ $labels.instance }} близок к series_limit: после превышения новые ряды этого target перестанут сохраняться."
+          runbook: "Найдите растущую метрику (VMUI -> Cardinality explorer) или поднимите series_limit осознанно"
+          runbook_url: "{{ $externalURL }}/runbooks/ScrapeTargetSeriesNearLimit.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMAgentSeriesLimitDropping
+        expr: |
+          (sum(increase(vmagent_hourly_series_limit_rows_dropped_total{job="vmagent"}[5m])) or vector(0))
+            +
+          (sum(increase(vmagent_daily_series_limit_rows_dropped_total{job="vmagent"}[5m])) or vector(0)) > 0
+        for: 0m
+        labels:
+          severity: warning
+          service: vmagent
+        annotations:
+          summary: "vmagent отбрасывает новые ряды: исчерпан часовой или суточный лимит"
+          description: "Достигнут -remoteWrite.maxHourlySeries или -remoteWrite.maxDailySeries: новые ряды любых целей не попадают в VictoriaMetrics."
+          runbook: "VMUI -> Cardinality explorer; VMAGENT_MAX_HOURLY_SERIES / VMAGENT_MAX_DAILY_SERIES"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAgentSeriesLimitDropping.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMAgentSeriesLimitNearlyReached
+        expr: |
+          label_set(max(vmagent_hourly_series_limit_current_series{job="vmagent"} / vmagent_hourly_series_limit_max_series{job="vmagent"}), "window", "1h") > 0.8
+            or
+          label_set(max(vmagent_daily_series_limit_current_series{job="vmagent"} / vmagent_daily_series_limit_max_series{job="vmagent"}), "window", "24h") > 0.8
+        for: 15m
+        labels:
+          severity: info
+          service: vmagent
+        annotations:
+          summary: "vmagent: занято {{ $value | humanizePercentage }} лимита уникальных рядов (окно {{ $labels.window }})"
+          description: "После 100% vmagent начнёт отбрасывать новые ряды всех целей."
+          runbook: "Найдите источник роста (VMUI -> Cardinality explorer) или поднимите лимит в terraform.tfvars"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAgentSeriesLimitNearlyReached.md"
+          dashboard_uid: obs-lab-overview
+
+  # Наблюдаемость, которая измеряет себя (README 2.9, ADR-0010): chaos-сценарии пишут
+  # последний замер времени обнаружения в textfile (scripts/lib/detection.sh), а make up —
+  # покрытие правил тестами (scripts/alert-coverage.sh). Значения держатся до следующего
+  # прогона: регрессия видна, пока её не исправят и не перемерят.
+  - name: obs-selfmon-measurement
+    interval: 1m
+    rules:
+      - alert: DetectionLatencyBudgetExceeded
+        expr: |
+          max by (scenario, alert) (obs_detection_latency_seconds{job="node", stage="notified"})
+            > on (scenario, alert)
+          max by (scenario, alert) (obs_detection_budget_seconds{job="node"})
+        labels:
+          severity: warning
+          service: observability
+        annotations:
+          summary: "Сценарий {{ $labels.scenario }}: уведомление {{ $labels.alert }} пришло через {{ $value | humanizeDuration }} — дольше бюджета"
+          description: "Последний замер времени обнаружения вышел за бюджет tests/e2e/scenarios.txt. Этап с превышением и его ручка конфигурации — в выводе сценария и в make detection-report."
+          runbook: "make detection-report; ./scripts/detection-model.sh --alert {{ $labels.alert }}"
+          runbook_url: "{{ $externalURL }}/runbooks/DetectionLatencyBudgetExceeded.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: DetectionScenarioMissed
+        expr: max by (scenario, alert) (obs_detection_detected{job="node"}) == 0
+        labels:
+          severity: warning
+          service: observability
+        annotations:
+          summary: "Сценарий {{ $labels.scenario }}: алерт {{ $labels.alert }} не сработал"
+          description: "Chaos-сценарий внёс сбой, но ожидаемый алерт не дошёл до firing за время прогона: этот режим отказа стенд сейчас не видит."
+          runbook: "make detection-report; повторите ./scripts/chaos-test.sh {{ $labels.scenario }}; проверьте правило и цель scrape"
+          runbook_url: "{{ $externalURL }}/runbooks/DetectionScenarioMissed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: AlertCoverageBelowThreshold
+        expr: |
+          max(obs_alert_coverage_ratio{job="node", level="unit"})
+            <
+          max(obs_alert_coverage_min_ratio{job="node", level="unit"})
+        labels:
+          severity: info
+          service: observability
+        annotations:
+          summary: "Покрытие правил unit-тестами {{ $value | humanizePercentage }} — ниже порога"
+          description: "На стенд выкатили правила, покрытие которых тестами ниже порога tests/alert-coverage.min: такой MR не прошёл бы make lint."
+          runbook: "./scripts/alert-coverage.sh; допишите tests/vmalert/*.test.yml"
+          runbook_url: "{{ $externalURL }}/runbooks/AlertCoverageBelowThreshold.md"
+          dashboard_uid: obs-lab-overview
+
+      # SLO самого мониторинга: доля прогонов chaos-сценариев с уведомлением в бюджете
+      # за 30 дней. Событий мало (прогоны вручную), поэтому только SLI и цель — без
+      # burn-rate алертов: на редких событиях они шумят. Смотрите make detection-report.
+      - record: obs:detection_runs_within_budget:ratio_30d
+        expr: |
+          sum(increase(obs_detection_runs_within_budget_total{job="node"}[30d]))
+            /
+          (sum(increase(obs_detection_runs_total{job="node"}[30d])) > 0)
+
+      - record: obs:detection_objective:ratio
+        expr: vector(0.9)
+
+  - name: obs-selfmon-alerting
+    interval: 30s
+    rules:
+      - alert: VMAlertRuleEvaluationErrors
+        expr: |
+          sum by (job, group, alertname) (increase(vmalert_alerting_rules_errors_total{job=~"vmalert|vmalert-logs"}[5m])) > 0
+            or
+          sum by (job, group, recording) (increase(vmalert_recording_rules_errors_total{job=~"vmalert|vmalert-logs"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: vmalert
+        annotations:
+          summary: "{{ $labels.job }}: ошибки вычисления правил (группа {{ $labels.group }})"
+          description: "Правило не вычисляется — алерт может молчать."
+          runbook: "https://vm.<домен>/vmalert/groups (ошибка в колонке Last error; правила по логам — make tunnel, :8881); make lint"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAlertRuleEvaluationErrors.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMAlertNotifierErrors
+        expr: sum by (job, addr) (increase(vmalert_alerts_send_errors_total{job=~"vmalert|vmalert-logs"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: vmalert
+        annotations:
+          summary: "{{ $labels.job }} не может отправить алерты в Alertmanager ({{ $labels.addr }})"
+          description: "Цепочка доставки разорвана на участке vmalert -> Alertmanager."
+          runbook: "docker compose ps alertmanager; docker compose logs --tail=100 vmalert"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAlertNotifierErrors.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: VMAlertConfigReloadFailed
+        expr: vmalert_config_last_reload_successful{job=~"vmalert|vmalert-logs"} != 1
+        for: 1m
+        labels:
+          severity: warning
+          service: vmalert
+        annotations:
+          summary: "{{ $labels.job }}: последняя перезагрузка правил неуспешна"
+          description: "Работают старые правила."
+          runbook: "make lint; docker compose logs --tail=50 vmalert"
+          runbook_url: "{{ $externalURL }}/runbooks/VMAlertConfigReloadFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: AlertmanagerConfigReloadFailed
+        expr: alertmanager_config_last_reload_successful{job="alertmanager"} == 0
+        for: 1m
+        labels:
+          severity: warning
+          service: alertmanager
+        annotations:
+          summary: "Alertmanager: последняя перезагрузка конфигурации неуспешна"
+          description: "Работает старая конфигурация маршрутизации."
+          runbook: "make lint (amtool check-config); docker compose logs --tail=50 alertmanager"
+          runbook_url: "{{ $externalURL }}/runbooks/AlertmanagerConfigReloadFailed.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: AlertmanagerNotificationsFailing
+        expr: sum by (integration) (rate(alertmanager_notifications_failed_total{job="alertmanager"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: alertmanager
+        annotations:
+          summary: "Alertmanager: ошибки доставки через {{ $labels.integration }}"
+          description: "Уведомления не доставляются (токен/chat_id, сеть, DNS)."
+          runbook: "docker compose logs --tail=100 alertmanager | grep -i notify; README Troubleshooting #9"
+          runbook_url: "{{ $externalURL }}/runbooks/AlertmanagerNotificationsFailing.md"
+          dashboard_uid: obs-lab-overview
+
+  - name: obs-selfmon-logs
+    interval: 60s
+    rules:
+      - alert: VictoriaLogsIngestionStalled
+        expr: sum(rate(vl_rows_ingested_total{job="victorialogs"}[10m])) == 0
+        for: 10m
+        labels:
+          severity: warning
+          service: victorialogs
+        annotations:
+          summary: "VictoriaLogs не принимает логи 10+ минут"
+          description: "Alloy не отправляет данные или VictoriaLogs отклоняет их."
+          runbook: "docker compose logs --tail=100 alloy; docker compose ps docker-socket-proxy"
+          runbook_url: "{{ $externalURL }}/runbooks/VictoriaLogsIngestionStalled.md"
+          dashboard_uid: obs-logs-explorer
+
+      - alert: AlloyTracesExportFailing
+        expr: sum(rate(otelcol_exporter_send_failed_spans_total{job="alloy"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+          service: alloy
+        annotations:
+          summary: "Alloy не может отправить спаны в VictoriaTraces"
+          description: "otelcol.exporter.otlphttp получает ошибки: VictoriaTraces недоступна или отклоняет данные. Трейсы теряются после исчерпания очереди."
+          runbook: "docker compose ps victoriatraces; docker compose logs --tail=100 alloy | grep -i otlp"
+          runbook_url: "{{ $externalURL }}/runbooks/AlloyTracesExportFailing.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: AlloyTracesRefused
+        expr: sum(rate(otelcol_receiver_refused_spans_total{job="alloy"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+          service: alloy
+        annotations:
+          summary: "Alloy отклоняет входящие спаны (memory_limiter или ошибки приёма)"
+          description: "Приложение отправляет спаны быстрее, чем Alloy успевает их обработать в пределах лимита памяти."
+          runbook: "Снизьте OTEL_TRACES_SAMPLE_RATIO или TRAFFIC_RPS; увеличьте mem_limit alloy и limit в memory_limiter"
+          runbook_url: "{{ $externalURL }}/runbooks/AlloyTracesRefused.md"
+          dashboard_uid: obs-lab-overview
+
+      - alert: AlloyLogsDropped
+        expr: sum(rate(loki_write_dropped_entries_total{job="alloy"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: alloy
+        annotations:
+          summary: "Alloy отбрасывает записи логов"
+          description: "loki.write не может доставить записи в VictoriaLogs."
+          runbook: "docker compose logs --tail=100 alloy | grep -i error"
+          runbook_url: "{{ $externalURL }}/runbooks/AlloyLogsDropped.md"
+          dashboard_uid: obs-logs-explorer
+
+  # Heartbeat: всегда горит. В Alertmanager маршрутизируется в blackhole, а его
+  # наличие в Alertmanager раз в минуту проверяет внешний dead man's switch
+  # (scripts/deadman-ping.sh, ADR-0012): пропажа = цепочка правил разорвана.
+  - name: obs-selfmon-watchdog
+    interval: 60s
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Heartbeat цепочки алертинга (должен гореть всегда)"
+          description: "Если этот алерт пропал из Alertmanager — vmalert или VictoriaMetrics не работают."
+          runbook_url: "{{ $externalURL }}/runbooks/Watchdog.md"
+
+      # Сам dead man's switch сломан: запросы к внешнему сервису не проходят (URL отозван,
+      # DNS, исходящий HTTPS). Внешний сервис при этом уже поднял инцидент «нет пингов» —
+      # этот алерт объясняет причину со стороны стенда. Только при настроенном deadman_url.
+      # Метку service не задаём: метрики textfile несут service="node-exporter" цели, и
+      # своя метка с другим значением дала бы в алерте ещё и exported_service.
+      - alert: DeadManSwitchPingFailing
+        expr: obs_deadman_configured{job="node"} == 1 and obs_deadman_ping_ok{job="node"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Внешний dead man's switch не получает пинги с {{ $labels.instance }}"
+          description: "scripts/deadman-ping.sh не может достучаться до внешнего heartbeat-сервиса: он поднимет инцидент «нет пингов», хотя стенд, возможно, жив."
+          runbook: "journalctl -u obs-deadman -n 20; make deadman-check; curl -sS -o /dev/null -w '%{http_code}' https://hc-ping.com"
+          runbook_url: "{{ $externalURL }}/runbooks/DeadManSwitchPingFailing.md"
+          dashboard_uid: obs-lab-overview
+
+      # Таймер dead man's switch перестал запускаться (остановлен, замаскирован, скрипт
+      # падает до записи метрик, каталог textfile недоступен). Коллектор textfile отдаёт
+      # .prom-файл вечно, независимо от его возраста, поэтому obs_deadman_healthy и
+      # obs_deadman_ping_ok застывают в последнем хорошем значении и DeadManSwitchPingFailing
+      # молчит: статусные метрики протухают незаметно, и это общая черта всех textfile-метрик.
+      # Внешний сервис при этом страхует (инцидент по пропаже пингов через grace), но
+      # изнутри стенд уверен, что всё хорошо, — и make verify этого тоже не покажет.
+      # Проверяем не возраст отметки, а то, что она перестала двигаться: changes() == 0
+      # не зависит от абсолютного времени, поэтому правило покрывается unit-тестом
+      # (правила на time() в этом проекте как раз и остаются непроверенными).
+      # Метку service не задаём — см. комментарий у DeadManSwitchPingFailing выше.
+      - alert: DeadManSwitchTimerStalled
+        expr: changes(obs_deadman_last_run_timestamp_seconds{job="node"}[10m]) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Таймер dead man's switch не запускался больше 10 минут на {{ $labels.instance }}"
+          description: "obs-deadman.timer не отработал ни разу за окно: метрики obs_deadman_* застыли, внешнему сервису пинги не уходят. Он поднимет инцидент по пропаже пингов, но изнутри стенд выглядит здоровым."
+          runbook: "systemctl list-timers obs-deadman.timer; journalctl -u obs-deadman -n 20; make deadman-check"
+          runbook_url: "{{ $externalURL }}/runbooks/DeadManSwitchTimerStalled.md"
+          dashboard_uid: obs-lab-overview

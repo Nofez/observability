@@ -1,0 +1,100 @@
+# =============================================================================
+# alerts-app.yml — демо-приложение: доступность и RED-метрики.
+# Метка service="demo-app" нужна для inhibit_rules в Alertmanager.
+# =============================================================================
+groups:
+  - name: obs-demo-app
+    interval: 30s
+    rules:
+      # При остановке контейнера цель исчезает из DNS SD (up-ряда нет вовсе),
+      # поэтому "or vector(0)" — классический приём против "тихого" отсутствия.
+      - alert: DemoAppDown
+        expr: (sum(up{job="demo-app"}) or vector(0)) == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "demo-app недоступно (нет ни одной живой реплики)"
+          description: "Ни одна цель job=demo-app не отвечает на /metrics больше минуты."
+          runbook: "docker compose ps demo-app; docker compose logs --tail=100 demo-app; make up"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppDown.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: DemoAppHigh5xxRate
+        expr: job:http_requests_5xx:ratio_rate5m{job="demo-app"} > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          service: demo-app
+        annotations:
+          summary: "demo-app: доля 5xx {{ $value | humanizePercentage }}"
+          description: "Больше 5% ответов — ошибки сервера (5m окно)."
+          runbook: "Логи ошибок: Grafana -> Logs Explorer, запрос {service=\"demo-app\"} level:=error; make chaos-status"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppHigh5xxRate.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: DemoAppHigh5xxRate
+        expr: job:http_requests_5xx:ratio_rate5m{job="demo-app"} > 0.20
+        for: 2m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "demo-app: доля 5xx {{ $value | humanizePercentage }} (критично)"
+          description: "Больше 20% ответов — ошибки сервера."
+          runbook: "Проверьте PostgreSQL и chaos-режим: curl /admin/chaos изнутри сети app"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppHigh5xxRate.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: DemoAppHighLatencyP95
+        expr: job:http_request_duration_seconds:p95_5m{job="demo-app"} > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: demo-app
+        annotations:
+          summary: "demo-app: p95 latency {{ $value | humanizeDuration }}"
+          description: "95-й перцентиль задержки выше 500 мс."
+          runbook: "Дашборд Demo App RED: latency by route; проверьте /api/slow и CPU"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppHighLatencyP95.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: DemoAppHighLatencyP95
+        expr: job:http_request_duration_seconds:p95_5m{job="demo-app"} > 1.5
+        for: 5m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "demo-app: p95 latency {{ $value | humanizeDuration }} (критично)"
+          description: "95-й перцентиль задержки выше 1.5 с."
+          runbook: "Проверьте задержки БД (app_db_query_duration_seconds) и chaos extra latency"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppHighLatencyP95.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: DemoAppNoTraffic
+        expr: job:http_requests:rate5m{job="demo-app"} == 0
+        for: 10m
+        labels:
+          severity: info
+          service: demo-app
+        annotations:
+          summary: "demo-app не получает трафик 10 минут"
+          description: "Вероятно, остановлен traffic-gen."
+          runbook: "docker compose ps traffic-gen; docker compose up -d traffic-gen"
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppNoTraffic.md"
+          dashboard_uid: obs-demo-red
+
+      - alert: DemoAppDbUnhealthy
+        expr: max(app_db_up{job="demo-app"}) == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "demo-app не может подключиться к PostgreSQL"
+          description: "Фоновая проверка SELECT 1 не проходит больше минуты."
+          runbook: "docker compose ps postgres; логи: {service=\"demo-app\"} \"database error\""
+          runbook_url: "{{ $externalURL }}/runbooks/DemoAppDbUnhealthy.md"
+          dashboard_uid: obs-demo-red

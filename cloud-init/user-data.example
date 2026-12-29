@@ -1,0 +1,59 @@
+#cloud-config
+# =============================================================================
+# cloud-init/user-data.example — NoCloud user-data для автоматической
+# инициализации Ubuntu Server 24.04 LTS (cloud image) под Observability Lab.
+#
+# Что делает:
+#   * задаёт hostname/часовой пояс;
+#   * создаёт пользователя ops (sudo, вход ТОЛЬКО по SSH-ключу);
+#   * отключает парольный вход по SSH и вход root;
+#   * ставит минимальный набор пакетов (дальше работает scripts/vm-bootstrap.sh).
+#
+# ПЕРЕД ИСПОЛЬЗОВАНИЕМ: замените строку CHANGE_ME_PASTE_YOUR_PUBLIC_KEY
+# на содержимое ~/.ssh/obs-lab_ed25519.pub с хост-машины.
+# Сборка seed-ISO и примеры для KVM / VirtualBox / Multipass — см. README.md.
+# =============================================================================
+hostname: obs-lab
+# fqdn не задаём: имя VM не зависит от lab_domain (его можно сменить, Troubleshooting 9.3),
+# а имена стенда (grafana.<домен> и т.д.) обслуживает nginx, не hostname.
+manage_etc_hosts: true
+timezone: UTC
+locale: en_US.UTF-8
+
+ssh_pwauth: false
+disable_root: true
+
+users:
+  - name: ops
+    gecos: Observability Lab Operator
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "ssh-ed25519 CHANGE_ME_PASTE_YOUR_PUBLIC_KEY obs-lab"
+
+package_update: true
+package_upgrade: false
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - jq
+  - make
+  - rsync
+
+write_files:
+  - path: /etc/obs-lab/cloud-init.info
+    owner: root:root
+    permissions: "0644"
+    content: |
+      Этот хост инициализирован cloud-init (cloud-init/user-data.example).
+      Следующий шаг: make bootstrap BOOTSTRAP_USER=ops (с хост-машины).
+
+# SSH включён в облачном образе по умолчанию (на Ubuntu 24.04 — через ssh.socket);
+# порт и жёсткие настройки задаёт vm-bootstrap.sh с учётом socket activation.
+runcmd:
+  - [sh, -c, "echo obs-lab: cloud-init runcmd выполнен > /var/log/obs-lab-cloud-init.log"]
+
+final_message: "obs-lab: cloud-init завершён за $UPTIME секунд"
