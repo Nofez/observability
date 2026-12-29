@@ -60,6 +60,7 @@ services:
       - grafana_data:/v/grafana_data
       - minio_data:/v/minio_data
       - vt_data:/v/vt_data
+      - alloy_data:/v/alloy_data
     command:
       - /bin/sh
       - -c
@@ -73,6 +74,8 @@ services:
         fix /v/grafana_data 472 0
         fix /v/minio_data 65534 65534
         fix /v/vt_data 65534 65534
+        # alloy работает от root без CAP_DAC_OVERRIDE: том должен принадлежать root
+        fix /v/alloy_data 0 0
         echo "init-volumes: ownership OK"
     mem_limit: 64m
     cpus: 0.25
@@ -372,6 +375,8 @@ services:
     environment:
       CONTAINERS: "1"
       EVENTS: "1"
+      # discovery.docker в Alloy читает /networks для меток; без этого 403 и нет логов контейнеров
+      NETWORKS: "1"
       PING: "1"
       VERSION: "1"
       POST: "0"
@@ -405,7 +410,7 @@ services:
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
+      - --storage.path=/alloy-data
       - --stability.level=generally-available
       - --disable-reporting
       - /etc/alloy/config.alloy
@@ -414,7 +419,8 @@ services:
       STACK_PREFIX: ${STACK_PREFIX}
     volumes:
       - ./configs/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - alloy_data:/var/lib/alloy/data
+      # не /var/lib/alloy/data: родитель в образе 473:473 0770, root без CAP_DAC_OVERRIDE в него не войдёт
+      - alloy_data:/alloy-data
       - /var/log/journal:/var/log/journal:ro
       - /run/log/journal:/run/log/journal:ro
       - /etc/machine-id:/etc/machine-id:ro
@@ -727,8 +733,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-      - /etc/nginx/conf.d
-      - /var/cache/nginx
+      # uid 101 (nginx в образе unprivileged): иначе tmpfs root:root и envsubst не пишет конфиг
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
     environment:

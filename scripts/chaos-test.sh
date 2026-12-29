@@ -240,7 +240,8 @@ cmd_basic_auth() {
   det_begin basic-auth
   # Один процесс-источник: все запросы с одного адреса (stats by remote_addr).
   for i in $(seq "${n}"); do
-    code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' --cacert "${CA_FILE}" -u "obs-chaos:wrong-${i}" \
+    creds="obs-chaos:wrong-${i}"  # gitleaks:allow — намеренно неверный пароль учебной атаки
+    code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' --cacert "${CA_FILE}" -u "${creds}" \
       --resolve "alerts.${LAB_DOMAIN}:443:${EDGE_IP}" "https://alerts.${LAB_DOMAIN}/chaos-basic-auth" 2>/dev/null || echo 000)"
     [[ "${code}" == 401 ]] || { warn "ответ ${code} вместо 401 (403 — адрес вне allowlist; 000 — TLS/сеть)"; break; }
   done

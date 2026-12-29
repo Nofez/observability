@@ -1,0 +1,2 @@
+# Намеренно неверный пароль учебной атаки (chaos basic-auth) в исходном коммите
+dac8d41eb35ed613e1ec4362a6b3b51bd87fd5fe:scripts/chaos-test.sh:curl-auth-user:243

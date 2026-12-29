@@ -93,9 +93,11 @@ groups:
       # Перебор паролей на edge: всплеск 401 с одного адреса. Basic Auth закрывает alerts./vm./logs.;
       # /login Grafana при неверном пароле тоже отвечает 401 — такой перебор попадает сюда же.
       # Порог 20 за 2 минуты: make verify даёт 3 штуки 401 (по одной на vhost), браузер — 1 на vhost.
+      # Пробы blackbox (https_401 на три vhost) сами дают ~23 штуки 401 за 2 минуты с одного адреса —
+      # без исключения алерт горит постоянно (найдено при первом запуске, 2026-12-29).
       - alert: EdgeBasicAuthBruteForce
         expr: >-
-          {service="nginx"} status:=401
+          {service="nginx"} status:=401 -http_user_agent:"Blackbox-Exporter"*
           | stats by (remote_addr) count() as failures
           | filter failures:>=20
         labels:

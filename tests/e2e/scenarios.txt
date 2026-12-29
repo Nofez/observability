@@ -30,7 +30,7 @@ slo;SLOErrorBudgetBurnPage;900;518;sum(rate(http_requests_total{job="demo-app", 
 # 165 с без окна (такт vmalert-logs 2m) + окно группы 120 с
 ssh;SSHBruteForceDetected;300;120;logsql:{job="systemd-journal", unit="ssh.service"} "Invalid user"
 # 165 с без окна: 30 запросов уходят за секунду — порог 20 набирается сразу
-basic-auth;EdgeBasicAuthBruteForce;240;0;logsql:{service="nginx"} status:=401
+basic-auth;EdgeBasicAuthBruteForce;240;0;logsql:{service="nginx"} status:=401 -http_user_agent:"Blackbox-Exporter"*
 # 165 с без окна
 cardinality;ScrapeTargetSeriesLimitExceeded;240;0;max(scrape_series_limit_samples_dropped{job="demo-app"}) > 0
 # 65 с без окна: чистая задержка конвейера алертинга (триггер пишется прямо в TSDB)
